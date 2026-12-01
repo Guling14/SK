@@ -32,6 +32,8 @@ import android.widget.FrameLayout;
 public final class ClipboardCanvasView extends FrameLayout {
     /** Width of every note card in dp. */
     public static final float CARD_WIDTH_DP = 200f;
+    /** Height of every note card in dp. Cards do not grow; the long-press overlay shows it all. */
+    public static final float CARD_HEIGHT_DP = 180f;
 
     private static final float MIN_SCALE = 0.4f;
     private static final float MAX_SCALE = 2.5f;
@@ -91,7 +93,7 @@ public final class ClipboardCanvasView extends FrameLayout {
     /** Adds a card at a position expressed in dp on the canvas. */
     public void addNote(final View card, final float xDp, final float yDp) {
         final LayoutParams lp = new LayoutParams((int) (CARD_WIDTH_DP * mDensity),
-                LayoutParams.WRAP_CONTENT);
+                (int) (CARD_HEIGHT_DP * mDensity));
         card.setX(xDp * mDensity);
         card.setY(yDp * mDensity);
         mWorld.addView(card, lp);
@@ -135,6 +137,14 @@ public final class ClipboardCanvasView extends FrameLayout {
                 mTarget = null;
                 mDragging = true;
                 mPinchSpan = span(event);
+                mLastX = event.getX(0);
+                mLastY = event.getY(0);
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                // Keep single-finger panning smooth after one finger of a pinch lifts.
+                mPinchSpan = 0f;
+                mLastX = event.getX(0);
+                mLastY = event.getY(0);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() >= 2) {
@@ -145,6 +155,8 @@ public final class ClipboardCanvasView extends FrameLayout {
                                 (event.getY(0) + event.getY(1)) / 2f);
                     }
                     mPinchSpan = currentSpan;
+                    mLastX = event.getX(0);
+                    mLastY = event.getY(0);
                     mDragging = true;
                     return true;
                 }

@@ -32,128 +32,128 @@
         android:fitsSystemWindows="true"
         android:layout_width="match_parent"
         android:layout_height="wrap_content" />
-    <FrameLayout android:id="@+id/clipboard_panel"
+    <FrameLayout
+        android:id="@+id/clipboard_panel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#000000"
+        android:background="#FFFFFF"
         android:clickable="true"
         android:visibility="gone">
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#111111"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingLeft="16dp"
-            android:paddingTop="4dp"
-            android:paddingRight="4dp"
-            android:paddingBottom="4dp">
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/clipboard_title"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-            <Button
-                android:id="@+id/clipboard_reset_button"
-                style="?android:attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:contentDescription="@string/clipboard_reset_view"
-                android:text="@string/clipboard_reset_view"
-                android:textColor="#64B5F6" />
-            <Button
-                android:id="@+id/clipboard_close_button"
-                style="?android:attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/clipboard_close"
-                android:textColor="#64B5F6" />
-        </LinearLayout>
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#111111"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:paddingBottom="4dp"
-            android:text="@string/clipboard_hold_to_zoom"
-            android:textColor="#9E9E9E"
-            android:textSize="12sp" />
         <rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardCanvasView
             android:id="@+id/clipboard_canvas"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:background="#000000"
+            android:layout_height="match_parent"
+            android:background="#FFFFFF"
             android:clickable="true" />
         <TextView
             android:id="@+id/clipboard_empty"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
             android:gravity="center"
             android:padding="24dp"
             android:text="@string/clipboard_no_notes"
             android:textColor="#9E9E9E"
             android:textSize="14sp"
             android:visibility="gone" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top"
+            android:background="#E6F2F2F2"
+            android:orientation="vertical">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="16dp"
+                android:paddingTop="4dp"
+                android:paddingRight="4dp"
+                android:paddingBottom="4dp">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/clipboard_title"
+                    android:textColor="#212121"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+                <Button
+                    android:id="@+id/clipboard_reset_button"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="@string/clipboard_reset_view"
+                    android:text="@string/clipboard_reset_view"
+                    android:textColor="#1976D2" />
+                <Button
+                    android:id="@+id/clipboard_close_button"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/clipboard_close"
+                    android:textColor="#1976D2" />
+            </LinearLayout>
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:paddingBottom="4dp"
+                android:text="@string/clipboard_hold_to_zoom"
+                android:textColor="#757575"
+                android:textSize="12sp" />
         </LinearLayout>
         <FrameLayout
             android:id="@+id/clipboard_zoom_overlay"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_margin="6dp"
-            android:background="#E6000000"
+            android:background="#F8FFFFFF"
             android:clickable="true"
             android:focusable="true"
             android:visibility="gone">
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:fillViewport="true">
-            <LinearLayout
+            <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="16dp">
-                <ImageView
-                    android:id="@+id/clipboard_zoom_image"
+                android:layout_height="match_parent"
+                android:fillViewport="true">
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:adjustViewBounds="true"
-                    android:scaleType="fitCenter"
-                    android:visibility="gone" />
-                <TextView
-                    android:id="@+id/clipboard_zoom_text"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="16dp"
-                    android:textColor="#FFFFFF"
-                    android:textSize="22sp" />
-            </LinearLayout>
-        </ScrollView>
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+                    <ImageView
+                        android:id="@+id/clipboard_zoom_image"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:adjustViewBounds="true"
+                        android:scaleType="fitCenter"
+                        android:visibility="gone" />
+                    <TextView
+                        android:id="@+id/clipboard_zoom_text"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="16dp"
+                        android:textColor="#212121"
+                        android:textSize="22sp" />
+                </LinearLayout>
+            </ScrollView>
             <TextView
                 android:id="@+id/clipboard_zoom_close"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:layout_gravity="top|end"
                 android:layout_margin="8dp"
-                android:background="#33FFFFFF"
+                android:background="#1F000000"
                 android:clickable="true"
+                android:contentDescription="@string/clipboard_close"
                 android:focusable="true"
                 android:gravity="center"
-                android:contentDescription="@string/clipboard_close"
                 android:text="&#10005;"
-                android:textColor="#FFFFFF"
+                android:textColor="#212121"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </FrameLayout>

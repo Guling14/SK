@@ -45,7 +45,7 @@ public final class ClipboardNoteStore {
     private static final String KEY_Y = "y";
 
     private static final float GRID_STEP_X = 216f;
-    private static final float GRID_STEP_Y = 150f;
+    private static final float GRID_STEP_Y = 200f;
     private static final float GRID_ORIGIN = 8f;
 
     private static ClipboardNoteStore sInstance;
@@ -203,7 +203,8 @@ public final class ClipboardNoteStore {
 
     private static boolean isOccupied(final List<Note> notes, final float x, final float y) {
         for (final Note note : notes) {
-            if (Math.abs(note.x - x) < 24f && Math.abs(note.y - y) < 24f) {
+            if (Math.abs(note.x - x) < ClipboardCanvasView.CARD_WIDTH_DP
+                    && Math.abs(note.y - y) < ClipboardCanvasView.CARD_HEIGHT_DP) {
                 return true;
             }
         }

@@ -21,7 +21,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:adjustViewBounds="true"
-            android:maxHeight="180dp"
+            android:maxHeight="90dp"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -29,7 +29,9 @@
             android:id="@+id/clipboard_note_text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp" />
+            android:textColor="#212121"
+            android:textSize="16sp"
+            android:maxLines="3"
+            android:ellipsize="end" />
     </LinearLayout>
 </FrameLayout>
