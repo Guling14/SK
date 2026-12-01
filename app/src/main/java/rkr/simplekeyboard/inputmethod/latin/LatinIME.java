@@ -75,8 +75,6 @@ import rkr.simplekeyboard.inputmethod.latin.utils.ViewLayoutUtils;
 /**
  * Input method implementation for Qwerty'ish keyboard.
  */
-import android.util.Log;
-
 public class LatinIME extends InputMethodService implements KeyboardActionListener,
         RichInputMethodManager.SubtypeChangedListener {
     static final String TAG = LatinIME.class.getSimpleName();
@@ -98,9 +96,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     final KeyboardSwitcher mKeyboardSwitcher;
 
     private AlertDialog mOptionsDialog;
-    private ClipboardController mClipboardController;
 
     public final UIHandler mHandler = new UIHandler(this);
+
 
     public static final class UIHandler extends LeakGuardHandlerWrapper<LatinIME> {
         private static final int MSG_UPDATE_SHIFT_STATE = 0;
@@ -262,7 +260,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         KeyboardSwitcher.init(this);
         AudioAndHapticFeedbackManager.init(this);
         super.onCreate();
-        mClipboardController = new ClipboardController(this);
 
         // TODO: Resolve mutual dependencies of {@link #loadSettings()} and
         // {@link #resetDictionaryFacilitatorIfNecessary()}.
@@ -635,7 +632,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
 
     @Override
     public boolean onCustomRequest(final int requestCode) {
-        Log.d("LatinIME", "onCustomRequest received: " + requestCode);
         switch (requestCode) {
             case Constants.CUSTOM_CODE_SHOW_INPUT_METHOD_PICKER:
                 return showInputMethodPicker();

@@ -25,7 +25,12 @@ import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.TextView;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 
 import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.event.Event;
@@ -46,6 +51,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
 
     private MainKeyboardView mKeyboardView;
+    private View mInputView;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
 
@@ -57,6 +63,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
     private KeyboardTheme mKeyboardTheme;
     private Context mThemeContext;
+    private String mClipboardText = "";
 
     private static final KeyboardSwitcher sInstance = new KeyboardSwitcher();
 
@@ -109,6 +116,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
     public void loadKeyboard(final EditorInfo editorInfo, final SettingsValues settingsValues,
             final int currentAutoCapsState, final int currentRecapitalizeState) {
+        hideClipboardView();
         final KeyboardLayoutSet.Builder builder = new KeyboardLayoutSet.Builder(
                 mThemeContext, editorInfo);
         final Resources res = mThemeContext.getResources();
@@ -376,35 +384,74 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         mKeyboardView = currentInputView.findViewById(R.id.keyboard_view);
         mKeyboardView.setKeyboardActionListener(mLatinIME);
         mInputView = currentInputView;
+
+        final View pasteButton = currentInputView.findViewById(R.id.paste_button);
+        if (pasteButton != null) {
+            pasteButton.setOnClickListener(v -> {
+                if (!mClipboardText.isEmpty()) {
+                    mLatinIME.onTextInput(mClipboardText);
+                }
+                hideClipboardView();
+            });
+        }
+        final View closeButton = currentInputView.findViewById(R.id.close_button);
+        if (closeButton != null) {
+            closeButton.setOnClickListener(v -> hideClipboardView());
+        }
         return currentInputView;
     }
 
     public void showClipboardView() {
-        LayoutInflater inflater = LayoutInflater.from(mLatinIME);
-        View clipboardView = inflater.inflate(R.layout.clipboard_view, null);
+        if (mInputView == null) {
+            return;
+        }
+        final View panel = mInputView.findViewById(R.id.clipboard_panel);
+        final TextView textView = mInputView.findViewById(R.id.clipboard_text);
+        if (panel == null || textView == null) {
+            return;
+        }
 
-        ClipboardManager clipboard = (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
+        final ClipboardManager clipboard =
+                (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
         String text = "";
-        if (clipboard.hasPrimaryClip()) {
-            ClipData clipData = clipboard.getPrimaryClip();
+        if (clipboard != null && clipboard.hasPrimaryClip()) {
+            final ClipData clipData = clipboard.getPrimaryClip();
             if (clipData != null && clipData.getItemCount() > 0) {
                 text = clipData.getItemAt(0).coerceToText(mLatinIME).toString();
             }
         }
+        mClipboardText = text;
+        textView.setText(text.isEmpty()
+                ? mInputView.getContext().getString(R.string.clipboard_empty) : text);
 
-        TextView textView = clipboardView.findViewById(R.id.clipboard_text);
-        textView.setText(text);
+        int height = mKeyboardView.getHeight();
+        if (height <= 0) {
+            height = mKeyboardView.getMeasuredHeight();
+        }
+        if (height > 0) {
+            final ViewGroup.LayoutParams lp = panel.getLayoutParams();
+            lp.height = height;
+            panel.setLayoutParams(lp);
+        }
+        panel.setVisibility(View.VISIBLE);
+        panel.bringToFront();
+    }
 
-        final String finalText = text;
-        clipboardView.findViewById(R.id.paste_button).setOnClickListener(v -> {
-            mLatinIME.onTextInput(finalText);
-            mLatinIME.requestHideSelf(0);
-        });
+    public void hideClipboardView() {
+        if (mInputView == null) {
+            return;
+        }
+        final View panel = mInputView.findViewById(R.id.clipboard_panel);
+        if (panel != null) {
+            panel.setVisibility(View.GONE);
+        }
+    }
 
-        clipboardView.findViewById(R.id.close_button).setOnClickListener(v -> {
-            mLatinIME.setInputView(mInputView);
-        });
-
-        mLatinIME.setInputView(clipboardView);
+    public boolean isClipboardViewVisible() {
+        if (mInputView == null) {
+            return false;
+        }
+        final View panel = mInputView.findViewById(R.id.clipboard_panel);
+        return panel != null && panel.getVisibility() == View.VISIBLE;
     }
 }
