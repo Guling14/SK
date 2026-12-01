@@ -61,6 +61,14 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
             <Button
+                android:id="@+id/clipboard_reset_button"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/clipboard_reset_view"
+                android:text="@string/clipboard_reset_view"
+                android:textColor="#64B5F6" />
+            <Button
                 android:id="@+id/clipboard_close_button"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="wrap_content"
@@ -78,23 +86,13 @@
             android:text="@string/clipboard_hold_to_zoom"
             android:textColor="#9E9E9E"
             android:textSize="12sp" />
-        <ScrollView
-            android:id="@+id/clipboard_scroll"
+        <rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardCanvasView
+            android:id="@+id/clipboard_canvas"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:background="#000000"
-            android:clickable="true"
-            android:fillViewport="true"
-            android:scrollbars="vertical">
-            <LinearLayout
-                android:id="@+id/clipboard_content"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp" />
-        </ScrollView>
+            android:clickable="true" />
         <TextView
             android:id="@+id/clipboard_empty"
             android:layout_width="match_parent"

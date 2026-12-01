@@ -41,6 +41,12 @@ public final class ClipboardNoteStore {
     private static final String KEY_ID = "id";
     private static final String KEY_TEXT = "text";
     private static final String KEY_IMAGE = "image";
+    private static final String KEY_X = "x";
+    private static final String KEY_Y = "y";
+
+    private static final float GRID_STEP_X = 216f;
+    private static final float GRID_STEP_Y = 150f;
+    private static final float GRID_ORIGIN = 8f;
 
     private static ClipboardNoteStore sInstance;
 
@@ -49,11 +55,17 @@ public final class ClipboardNoteStore {
         public final long id;
         public final String text;
         public final String imageUri;
+        /** Position on the spatial clipboard canvas, in dp. */
+        public final float x;
+        public final float y;
 
-        Note(final long id, final String text, final String imageUri) {
+        Note(final long id, final String text, final String imageUri, final float x,
+                final float y) {
             this.id = id;
             this.text = text;
             this.imageUri = imageUri;
+            this.x = x;
+            this.y = y;
         }
 
         public boolean hasImage() {
@@ -90,7 +102,9 @@ public final class ClipboardNoteStore {
                         object.optLong(KEY_ID, i + 1),
                         object.optString(KEY_TEXT, ""),
                         object.has(KEY_IMAGE) && !object.isNull(KEY_IMAGE)
-                                ? object.optString(KEY_IMAGE, null) : null));
+                                ? object.optString(KEY_IMAGE, null) : null,
+                        (float) object.optDouble(KEY_X, defaultSpot(i)[0]),
+                        (float) object.optDouble(KEY_Y, defaultSpot(i)[1])));
             }
         } catch (final JSONException e) {
             Log.e(TAG, "Failed to read clipboard notes", e);
@@ -104,7 +118,8 @@ public final class ClipboardNoteStore {
             return;
         }
         final List<Note> notes = getNotes();
-        notes.add(0, new Note(nextId(notes), trimmed, null));
+        final float[] spot = findFreeSpot(notes);
+        notes.add(0, new Note(nextId(notes), trimmed, null, spot[0], spot[1]));
         saveNotes(notes);
     }
 
@@ -113,7 +128,8 @@ public final class ClipboardNoteStore {
             return;
         }
         final List<Note> notes = getNotes();
-        notes.add(0, new Note(nextId(notes), "", imageUri));
+        final float[] spot = findFreeSpot(notes);
+        notes.add(0, new Note(nextId(notes), "", imageUri, spot[0], spot[1]));
         saveNotes(notes);
     }
 
@@ -126,7 +142,20 @@ public final class ClipboardNoteStore {
                 if (trimmed.isEmpty() && !note.hasImage()) {
                     return;
                 }
-                notes.set(i, new Note(id, trimmed, note.imageUri));
+                notes.set(i, new Note(id, trimmed, note.imageUri, note.x, note.y));
+                saveNotes(notes);
+                return;
+            }
+        }
+    }
+
+    /** Remembers where the user dropped a note on the canvas. */
+    public void updatePosition(final long id, final float x, final float y) {
+        final List<Note> notes = getNotes();
+        for (int i = 0; i < notes.size(); i++) {
+            final Note note = notes.get(i);
+            if (note.id == id) {
+                notes.set(i, new Note(id, note.text, note.imageUri, x, y));
                 saveNotes(notes);
                 return;
             }
@@ -152,6 +181,35 @@ public final class ClipboardNoteStore {
         return max + 1;
     }
 
+    /**
+     * First grid slot on the canvas that no note occupies yet, in dp. Used for new notes and for
+     * the transient system clipboard card.
+     */
+    public static float[] findFreeSpot(final List<Note> notes) {
+        for (int i = 0; i < 400; i++) {
+            final float[] spot = defaultSpot(i);
+            if (!isOccupied(notes, spot[0], spot[1])) {
+                return spot;
+            }
+        }
+        return new float[]{GRID_ORIGIN, GRID_ORIGIN + notes.size() * GRID_STEP_Y};
+    }
+
+    private static float[] defaultSpot(final int index) {
+        return new float[]{
+                GRID_ORIGIN + (index % 2) * GRID_STEP_X,
+                GRID_ORIGIN + (index / 2) * GRID_STEP_Y};
+    }
+
+    private static boolean isOccupied(final List<Note> notes, final float x, final float y) {
+        for (final Note note : notes) {
+            if (Math.abs(note.x - x) < 24f && Math.abs(note.y - y) < 24f) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String sanitize(final String text) {
         return text == null ? "" : text.trim();
     }
@@ -163,6 +221,8 @@ public final class ClipboardNoteStore {
             try {
                 object.put(KEY_ID, note.id);
                 object.put(KEY_TEXT, note.text);
+                object.put(KEY_X, note.x);
+                object.put(KEY_Y, note.y);
                 if (note.hasImage()) {
                     object.put(KEY_IMAGE, note.imageUri);
                 }
