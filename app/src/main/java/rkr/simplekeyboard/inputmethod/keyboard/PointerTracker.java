@@ -754,7 +754,8 @@ public final class PointerTracker implements PointerTrackerQueue.Element {
         }
         if (key.getCode() == Constants.CODE_COMMA) {
             cancelKeyTracking();
-            sListener.onCustomRequest(Constants.CUSTOM_CODE_SHOW_CLIPBOARD);
+            boolean handled = sListener.onCustomRequest(Constants.CUSTOM_CODE_SHOW_CLIPBOARD);
+            Log.d("PointerTracker", "Long press comma detected. Custom request handled: " + handled);
             return;
         }
         if (key.hasNoPanelAutoMoreKey()) {
