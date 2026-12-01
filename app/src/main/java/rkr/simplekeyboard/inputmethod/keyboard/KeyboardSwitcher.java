@@ -396,6 +396,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final View zoomOverlay = currentInputView.findViewById(R.id.clipboard_zoom_overlay);
         if (zoomOverlay != null) {
             zoomOverlay.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
+            final View zoomClose = currentInputView.findViewById(R.id.clipboard_zoom_close);
+            if (zoomClose != null) {
+                zoomClose.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
+            }
         }
         return currentInputView;
     }

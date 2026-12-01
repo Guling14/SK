@@ -142,6 +142,21 @@
                     android:textSize="22sp" />
             </LinearLayout>
         </ScrollView>
+            <TextView
+                android:id="@+id/clipboard_zoom_close"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="top|end"
+                android:layout_margin="8dp"
+                android:background="#33FFFFFF"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:contentDescription="@string/clipboard_close"
+                android:text="&#10005;"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
         </FrameLayout>
     </FrameLayout>
 </rkr.simplekeyboard.inputmethod.latin.InputView>
