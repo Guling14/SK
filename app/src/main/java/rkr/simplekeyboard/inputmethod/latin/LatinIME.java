@@ -640,8 +640,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             case Constants.CUSTOM_CODE_SHOW_INPUT_METHOD_PICKER:
                 return showInputMethodPicker();
             case Constants.CUSTOM_CODE_SHOW_CLIPBOARD:
-                Log.d("LatinIME", "Showing clipboard");
-                mClipboardController.showClipboard();
+                mKeyboardSwitcher.showClipboardView();
                 return true;
         }
         return false;

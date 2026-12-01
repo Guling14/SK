@@ -375,6 +375,36 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
         mKeyboardView = currentInputView.findViewById(R.id.keyboard_view);
         mKeyboardView.setKeyboardActionListener(mLatinIME);
+        mInputView = currentInputView;
         return currentInputView;
+    }
+
+    public void showClipboardView() {
+        LayoutInflater inflater = LayoutInflater.from(mLatinIME);
+        View clipboardView = inflater.inflate(R.layout.clipboard_view, null);
+
+        ClipboardManager clipboard = (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
+        String text = "";
+        if (clipboard.hasPrimaryClip()) {
+            ClipData clipData = clipboard.getPrimaryClip();
+            if (clipData != null && clipData.getItemCount() > 0) {
+                text = clipData.getItemAt(0).coerceToText(mLatinIME).toString();
+            }
+        }
+
+        TextView textView = clipboardView.findViewById(R.id.clipboard_text);
+        textView.setText(text);
+
+        final String finalText = text;
+        clipboardView.findViewById(R.id.paste_button).setOnClickListener(v -> {
+            mLatinIME.onTextInput(finalText);
+            mLatinIME.requestHideSelf(0);
+        });
+
+        clipboardView.findViewById(R.id.close_button).setOnClickListener(v -> {
+            mLatinIME.setInputView(mInputView);
+        });
+
+        mLatinIME.setInputView(clipboardView);
     }
 }
