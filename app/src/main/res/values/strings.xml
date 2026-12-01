@@ -28,7 +28,8 @@
     <string name="popup_on_keypress">Popup on keypress</string>
 
     <!-- Settings screen title for preferences [CHAR LIMIT=33]-->
-    <string name="settings_screen_preferences">Preferences</string>
+    <string name="settings_screen_clipboard">Clipboard</string>
+    <string name="clipboard_enabled">Enable Clipboard</string>
     <!-- Settings screen title for key press preferences [CHAR LIMIT=33]-->
     <string name="settings_screen_key_press">Key press</string>
     <!-- Settings screen title for appearance preferences [CHAR LIMIT=33] -->

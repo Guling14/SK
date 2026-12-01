@@ -28,6 +28,10 @@
         android:fragment="rkr.simplekeyboard.inputmethod.latin.settings.AppearanceSettingsFragment"
         android:title="@string/settings_screen_appearance"
         android:key="screen_appearance" />
+    <PreferenceScreen
+        android:fragment="rkr.simplekeyboard.inputmethod.latin.settings.ClipboardSettingsFragment"
+        android:title="@string/settings_screen_clipboard"
+        android:key="screen_clipboard" />
     <Preference
         android:title="@string/privacy_policy"
         android:key="privacy_policy" />
