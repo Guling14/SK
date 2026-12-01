@@ -752,6 +752,11 @@ public final class PointerTracker implements PointerTrackerQueue.Element {
         if (key == null) {
             return;
         }
+        if (key.getCode() == Constants.CODE_COMMA) {
+            cancelKeyTracking();
+            sListener.onCustomRequest(Constants.CUSTOM_CODE_SHOW_CLIPBOARD);
+            return;
+        }
         if (key.hasNoPanelAutoMoreKey()) {
             cancelKeyTracking();
             final int moreKeyCode = key.getMoreKeys()[0].mCode;

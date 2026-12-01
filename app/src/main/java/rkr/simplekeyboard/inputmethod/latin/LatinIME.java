@@ -96,6 +96,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
     final KeyboardSwitcher mKeyboardSwitcher;
 
     private AlertDialog mOptionsDialog;
+    private ClipboardController mClipboardController;
 
     public final UIHandler mHandler = new UIHandler(this);
 
@@ -259,6 +260,7 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         KeyboardSwitcher.init(this);
         AudioAndHapticFeedbackManager.init(this);
         super.onCreate();
+        mClipboardController = new ClipboardController(this);
 
         // TODO: Resolve mutual dependencies of {@link #loadSettings()} and
         // {@link #resetDictionaryFacilitatorIfNecessary()}.
@@ -634,6 +636,9 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         switch (requestCode) {
             case Constants.CUSTOM_CODE_SHOW_INPUT_METHOD_PICKER:
                 return showInputMethodPicker();
+            case Constants.CUSTOM_CODE_SHOW_CLIPBOARD:
+                mClipboardController.showClipboard();
+                return true;
         }
         return false;
     }
