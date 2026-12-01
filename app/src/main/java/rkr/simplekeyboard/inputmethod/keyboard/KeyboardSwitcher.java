@@ -32,9 +32,8 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import java.util.List;
 
 import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.event.Event;
@@ -44,7 +43,6 @@ import rkr.simplekeyboard.inputmethod.keyboard.internal.KeyboardTextsSet;
 import rkr.simplekeyboard.inputmethod.latin.InputView;
 import rkr.simplekeyboard.inputmethod.latin.LatinIME;
 import rkr.simplekeyboard.inputmethod.latin.RichInputMethodManager;
-import rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardCanvasView;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardNoteStore;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.NoteImageUtils;
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings;
@@ -395,39 +393,6 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         if (closeButton != null) {
             closeButton.setOnClickListener(v -> hideClipboardView());
         }
-        final ClipboardCanvasView canvas = currentInputView.findViewById(R.id.clipboard_canvas);
-        if (canvas != null) {
-            canvas.setListener(new ClipboardCanvasView.Listener() {
-                @Override
-                public void onNoteTap(final View card) {
-                    final NoteCardInfo info = (NoteCardInfo) card.getTag();
-                    if (info.imageUri != null) {
-                        mLatinIME.commitImageNote(Uri.parse(info.imageUri));
-                    } else {
-                        mLatinIME.onTextInput(info.text);
-                    }
-                    hideClipboardView();
-                }
-
-                @Override
-                public void onNoteLongPress(final View card) {
-                    final NoteCardInfo info = (NoteCardInfo) card.getTag();
-                    showZoomOverlay(info.text, info.imageUri);
-                }
-
-                @Override
-                public void onNoteMoved(final View card, final float xDp, final float yDp) {
-                    final NoteCardInfo info = (NoteCardInfo) card.getTag();
-                    if (info.id > 0) {
-                        ClipboardNoteStore.getInstance(mLatinIME).updatePosition(info.id, xDp, yDp);
-                    }
-                }
-            });
-            final View resetButton = currentInputView.findViewById(R.id.clipboard_reset_button);
-            if (resetButton != null) {
-                resetButton.setOnClickListener(v -> canvas.resetView());
-            }
-        }
         final View zoomOverlay = currentInputView.findViewById(R.id.clipboard_zoom_overlay);
         if (zoomOverlay != null) {
             zoomOverlay.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
@@ -444,22 +409,15 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             return;
         }
         final View panel = mInputView.findViewById(R.id.clipboard_panel);
-        final ClipboardCanvasView canvas = mInputView.findViewById(R.id.clipboard_canvas);
+        final View scrollView = mInputView.findViewById(R.id.clipboard_scroll);
+        final LinearLayout content = mInputView.findViewById(R.id.clipboard_content);
         final View emptyView = mInputView.findViewById(R.id.clipboard_empty);
-        if (panel == null || canvas == null) {
+        if (panel == null || content == null) {
             return;
         }
 
-        canvas.clearNotes();
-        canvas.resetView();
-        final List<ClipboardNoteStore.Note> notes =
-                ClipboardNoteStore.getInstance(mLatinIME).getNotes();
-        for (final ClipboardNoteStore.Note note : notes) {
-            canvas.addNote(
-                    createNoteCard(note.text, note.hasImage() ? note.imageUri : null, note.id),
-                    note.x, note.y);
-        }
-        int count = notes.size();
+        content.removeAllViews();
+        int count = 0;
 
         final ClipboardManager clipboard =
                 (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -468,15 +426,21 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             if (clipData != null && clipData.getItemCount() > 0) {
                 final CharSequence text = clipData.getItemAt(0).coerceToText(mLatinIME);
                 if (text != null && text.length() > 0) {
-                    final float[] spot = ClipboardNoteStore.findFreeSpot(notes);
-                    canvas.addNote(createNoteCard(text.toString(), null, 0L), spot[0], spot[1]);
+                    content.addView(createNoteCard(text.toString(), null));
                     count++;
                 }
             }
         }
+        for (final ClipboardNoteStore.Note note :
+                ClipboardNoteStore.getInstance(mLatinIME).getNotes()) {
+            content.addView(createNoteCard(note.text, note.hasImage() ? note.imageUri : null));
+            count++;
+        }
 
         final boolean isEmpty = count == 0;
-        canvas.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        if (scrollView != null) {
+            scrollView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        }
         if (emptyView != null) {
             emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         }
@@ -494,7 +458,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         panel.bringToFront();
     }
 
-    private View createNoteCard(final String text, final String imageUri, final long noteId) {
+    private View createNoteCard(final String text, final String imageUri) {
         final View card = LayoutInflater.from(mThemeContext)
                 .inflate(R.layout.clipboard_note_item_dark, (ViewGroup) mInputView, false);
         final ImageView image = card.findViewById(R.id.clipboard_note_image);
@@ -513,21 +477,20 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             textView.setText(text);
             textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
         }
-        card.setTag(new NoteCardInfo(noteId, text, imageUri));
+
+        card.setOnClickListener(v -> {
+            if (imageUri != null) {
+                mLatinIME.commitImageNote(Uri.parse(imageUri));
+            } else {
+                mLatinIME.onTextInput(text);
+            }
+            hideClipboardView();
+        });
+        card.setOnLongClickListener(v -> {
+            showZoomOverlay(text, imageUri);
+            return true;
+        });
         return card;
-    }
-
-    /** What a canvas card pastes, and which saved note it moves. */
-    private static final class NoteCardInfo {
-        final long id;
-        final String text;
-        final String imageUri;
-
-        NoteCardInfo(final long id, final String text, final String imageUri) {
-            this.id = id;
-            this.text = text;
-            this.imageUri = imageUri;
-        }
     }
 
     private void showZoomOverlay(final String text, final String imageUri) {

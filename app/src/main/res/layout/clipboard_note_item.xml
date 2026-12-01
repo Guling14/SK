@@ -21,7 +21,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:adjustViewBounds="true"
-            android:maxHeight="90dp"
+            android:maxHeight="180dp"
             android:scaleType="fitCenter"
             android:visibility="gone" />
 
@@ -30,8 +30,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="#212121"
-            android:textSize="16sp"
-            android:maxLines="3"
-            android:ellipsize="end" />
+            android:textSize="16sp" />
     </LinearLayout>
 </FrameLayout>
