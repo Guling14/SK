@@ -39,6 +39,10 @@
     <string name="clipboard_manage_notes_summary">Add, edit or delete saved notes</string>
     <string name="clipboard_no_notes">No notes yet. Add them in Settings &gt; Clipboard.</string>
     <string name="clipboard_add_note">Add note</string>
+    <string name="clipboard_import_photo">Import photo</string>
+    <string name="clipboard_hold_to_zoom">Tap a note to paste it, hold it to read it larger</string>
+    <string name="clipboard_image_unsupported">This app cannot receive photos</string>
+    <string name="clipboard_note_hint">Write a note or a caption for the photo</string>
     <string name="clipboard_edit_note">Edit note</string>
     <string name="clipboard_delete">Delete</string>
     <string name="clipboard_delete_confirm">Delete this note?</string>

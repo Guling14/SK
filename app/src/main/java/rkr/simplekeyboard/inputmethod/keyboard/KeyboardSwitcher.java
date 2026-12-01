@@ -26,15 +26,14 @@ import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
-import android.widget.BaseAdapter;
-import android.widget.ListView;
-import android.widget.TextView;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-
-import java.util.ArrayList;
-import java.util.List;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.event.Event;
@@ -45,6 +44,7 @@ import rkr.simplekeyboard.inputmethod.latin.InputView;
 import rkr.simplekeyboard.inputmethod.latin.LatinIME;
 import rkr.simplekeyboard.inputmethod.latin.RichInputMethodManager;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardNoteStore;
+import rkr.simplekeyboard.inputmethod.latin.clipboard.NoteImageUtils;
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings;
 import rkr.simplekeyboard.inputmethod.latin.settings.SettingsValues;
 import rkr.simplekeyboard.inputmethod.latin.utils.CapsModeUtils;
@@ -68,8 +68,6 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
     private KeyboardTheme mKeyboardTheme;
     private Context mThemeContext;
-    private final List<String> mClipboardItems = new ArrayList<>();
-    private ClipboardAdapter mClipboardAdapter;
 
     private static final KeyboardSwitcher sInstance = new KeyboardSwitcher();
 
@@ -391,20 +389,13 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         mKeyboardView.setKeyboardActionListener(mLatinIME);
         mInputView = currentInputView;
 
-        mClipboardAdapter = new ClipboardAdapter();
-        final ListView clipboardList = currentInputView.findViewById(R.id.clipboard_list);
-        if (clipboardList != null) {
-            clipboardList.setAdapter(mClipboardAdapter);
-            clipboardList.setOnItemClickListener((parent, view, position, id) -> {
-                if (position < mClipboardItems.size()) {
-                    mLatinIME.onTextInput(mClipboardItems.get(position));
-                }
-                hideClipboardView();
-            });
-        }
         final View closeButton = currentInputView.findViewById(R.id.clipboard_close_button);
         if (closeButton != null) {
             closeButton.setOnClickListener(v -> hideClipboardView());
+        }
+        final View zoomOverlay = currentInputView.findViewById(R.id.clipboard_zoom_overlay);
+        if (zoomOverlay != null) {
+            zoomOverlay.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
         }
         return currentInputView;
     }
@@ -414,13 +405,16 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             return;
         }
         final View panel = mInputView.findViewById(R.id.clipboard_panel);
-        final ListView listView = mInputView.findViewById(R.id.clipboard_list);
+        final View scrollView = mInputView.findViewById(R.id.clipboard_scroll);
+        final LinearLayout content = mInputView.findViewById(R.id.clipboard_content);
         final View emptyView = mInputView.findViewById(R.id.clipboard_empty);
-        if (panel == null || listView == null || mClipboardAdapter == null) {
+        if (panel == null || content == null) {
             return;
         }
 
-        mClipboardItems.clear();
+        content.removeAllViews();
+        int count = 0;
+
         final ClipboardManager clipboard =
                 (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null && clipboard.hasPrimaryClip()) {
@@ -428,18 +422,21 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             if (clipData != null && clipData.getItemCount() > 0) {
                 final CharSequence text = clipData.getItemAt(0).coerceToText(mLatinIME);
                 if (text != null && text.length() > 0) {
-                    mClipboardItems.add(text.toString());
+                    content.addView(createNoteCard(text.toString(), null));
+                    count++;
                 }
             }
         }
         for (final ClipboardNoteStore.Note note :
                 ClipboardNoteStore.getInstance(mLatinIME).getNotes()) {
-            mClipboardItems.add(note.text);
+            content.addView(createNoteCard(note.text, note.hasImage() ? note.imageUri : null));
+            count++;
         }
-        mClipboardAdapter.notifyDataSetChanged();
 
-        final boolean isEmpty = mClipboardItems.isEmpty();
-        listView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        final boolean isEmpty = count == 0;
+        if (scrollView != null) {
+            scrollView.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        }
         if (emptyView != null) {
             emptyView.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
         }
@@ -457,6 +454,68 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         panel.bringToFront();
     }
 
+    private View createNoteCard(final String text, final String imageUri) {
+        final View card = LayoutInflater.from(mThemeContext)
+                .inflate(R.layout.clipboard_note_item_dark, (ViewGroup) mInputView, false);
+        final ImageView image = card.findViewById(R.id.clipboard_note_image);
+        final TextView textView = card.findViewById(R.id.clipboard_note_text);
+
+        if (image != null) {
+            final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, imageUri, 720);
+            if (bitmap != null) {
+                image.setImageBitmap(bitmap);
+                image.setVisibility(View.VISIBLE);
+            } else {
+                image.setVisibility(View.GONE);
+            }
+        }
+        if (textView != null) {
+            textView.setText(text);
+            textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+
+        card.setOnClickListener(v -> {
+            if (imageUri != null) {
+                mLatinIME.commitImageNote(Uri.parse(imageUri));
+            } else {
+                mLatinIME.onTextInput(text);
+            }
+            hideClipboardView();
+        });
+        card.setOnLongClickListener(v -> {
+            showZoomOverlay(text, imageUri);
+            return true;
+        });
+        return card;
+    }
+
+    private void showZoomOverlay(final String text, final String imageUri) {
+        if (mInputView == null) {
+            return;
+        }
+        final View overlay = mInputView.findViewById(R.id.clipboard_zoom_overlay);
+        if (overlay == null) {
+            return;
+        }
+        final ImageView image = overlay.findViewById(R.id.clipboard_zoom_image);
+        final TextView textView = overlay.findViewById(R.id.clipboard_zoom_text);
+        final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, imageUri, 1440);
+        if (image != null) {
+            if (bitmap != null) {
+                image.setImageBitmap(bitmap);
+                image.setVisibility(View.VISIBLE);
+            } else {
+                image.setVisibility(View.GONE);
+            }
+        }
+        if (textView != null) {
+            textView.setText(text);
+            textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        overlay.setVisibility(View.VISIBLE);
+        overlay.bringToFront();
+    }
+
     public void hideClipboardView() {
         if (mInputView == null) {
             return;
@@ -464,6 +523,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final View panel = mInputView.findViewById(R.id.clipboard_panel);
         if (panel != null) {
             panel.setVisibility(View.GONE);
+        }
+        final View overlay = mInputView.findViewById(R.id.clipboard_zoom_overlay);
+        if (overlay != null) {
+            overlay.setVisibility(View.GONE);
         }
     }
 
@@ -473,32 +536,5 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final View panel = mInputView.findViewById(R.id.clipboard_panel);
         return panel != null && panel.getVisibility() == View.VISIBLE;
-    }
-
-    private final class ClipboardAdapter extends BaseAdapter {
-        @Override
-        public int getCount() {
-            return mClipboardItems.size();
-        }
-
-        @Override
-        public Object getItem(final int position) {
-            return mClipboardItems.get(position);
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(final int position, final View convertView, final ViewGroup parent) {
-            final View view = convertView != null ? convertView
-                    : LayoutInflater.from(mThemeContext)
-                            .inflate(R.layout.clipboard_note_item_dark, parent, false);
-            final TextView text = view.findViewById(R.id.clipboard_note_text);
-            text.setText(mClipboardItems.get(position));
-            return view;
-        }
     }
 }

@@ -31,7 +31,8 @@ import java.util.List;
  * Stores the user's clipboard notes, shared between the settings app and the IME.
  *
  * <p>The data lives in a private {@link SharedPreferences} file as a small JSON array so that
- * both the settings activity and the keyboard process see the same list.</p>
+ * both the settings activity and the keyboard process see the same list. A note is a text note,
+ * a photo note (content URI), or both.</p>
  */
 public final class ClipboardNoteStore {
     private static final String TAG = ClipboardNoteStore.class.getSimpleName();
@@ -39,17 +40,24 @@ public final class ClipboardNoteStore {
     private static final String KEY_NOTES = "notes";
     private static final String KEY_ID = "id";
     private static final String KEY_TEXT = "text";
+    private static final String KEY_IMAGE = "image";
 
     private static ClipboardNoteStore sInstance;
 
-    /** A single saved clipboard note. */
+    /** A single saved clipboard note. {@code imageUri} may be {@code null}. */
     public static final class Note {
         public final long id;
         public final String text;
+        public final String imageUri;
 
-        Note(final long id, final String text) {
+        Note(final long id, final String text, final String imageUri) {
             this.id = id;
             this.text = text;
+            this.imageUri = imageUri;
+        }
+
+        public boolean hasImage() {
+            return imageUri != null && !imageUri.isEmpty();
         }
     }
 
@@ -78,7 +86,11 @@ public final class ClipboardNoteStore {
             final JSONArray array = new JSONArray(raw);
             for (int i = 0; i < array.length(); i++) {
                 final JSONObject object = array.getJSONObject(i);
-                notes.add(new Note(object.optLong(KEY_ID, i + 1), object.optString(KEY_TEXT, "")));
+                notes.add(new Note(
+                        object.optLong(KEY_ID, i + 1),
+                        object.optString(KEY_TEXT, ""),
+                        object.has(KEY_IMAGE) && !object.isNull(KEY_IMAGE)
+                                ? object.optString(KEY_IMAGE, null) : null));
             }
         } catch (final JSONException e) {
             Log.e(TAG, "Failed to read clipboard notes", e);
@@ -92,19 +104,29 @@ public final class ClipboardNoteStore {
             return;
         }
         final List<Note> notes = getNotes();
-        notes.add(0, new Note(nextId(notes), trimmed));
+        notes.add(0, new Note(nextId(notes), trimmed, null));
+        saveNotes(notes);
+    }
+
+    public void addImageNote(final String imageUri) {
+        if (imageUri == null || imageUri.isEmpty()) {
+            return;
+        }
+        final List<Note> notes = getNotes();
+        notes.add(0, new Note(nextId(notes), "", imageUri));
         saveNotes(notes);
     }
 
     public void updateNote(final long id, final String text) {
-        final String trimmed = sanitize(text);
-        if (trimmed.isEmpty()) {
-            return;
-        }
         final List<Note> notes = getNotes();
         for (int i = 0; i < notes.size(); i++) {
-            if (notes.get(i).id == id) {
-                notes.set(i, new Note(id, trimmed));
+            final Note note = notes.get(i);
+            if (note.id == id) {
+                final String trimmed = sanitize(text);
+                if (trimmed.isEmpty() && !note.hasImage()) {
+                    return;
+                }
+                notes.set(i, new Note(id, trimmed, note.imageUri));
                 saveNotes(notes);
                 return;
             }
@@ -141,6 +163,9 @@ public final class ClipboardNoteStore {
             try {
                 object.put(KEY_ID, note.id);
                 object.put(KEY_TEXT, note.text);
+                if (note.hasImage()) {
+                    object.put(KEY_IMAGE, note.imageUri);
+                }
             } catch (final JSONException e) {
                 Log.e(TAG, "Failed to build clipboard note", e);
                 continue;
