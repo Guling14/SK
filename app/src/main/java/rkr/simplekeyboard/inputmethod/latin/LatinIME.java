@@ -23,7 +23,6 @@ package rkr.simplekeyboard.inputmethod.latin;
 
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
-import android.content.ClipDescription;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -31,7 +30,6 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.inputmethodservice.InputMethodService;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Debug;
 import android.os.IBinder;
@@ -48,16 +46,12 @@ import android.view.ViewGroup.LayoutParams;
 import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputConnection;
-import android.view.inputmethod.InputContentInfo;
-import android.widget.Toast;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.compat.EditorInfoCompatUtils;
 import rkr.simplekeyboard.inputmethod.compat.PreferenceManagerCompat;
 import rkr.simplekeyboard.inputmethod.event.Event;
@@ -655,38 +649,6 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
         final SharedPreferences prefs =
                 PreferenceManagerCompat.getDeviceSharedPreferences(this);
         return prefs.getBoolean(Settings.PREF_CLIPBOARD_ENABLED, true);
-    }
-
-    /**
-     * Sends a clipboard note photo to the editor. Most editors do not accept photos, so a failed
-     * commit is reported to the user instead of throwing.
-     */
-    public void commitImageNote(final Uri uri) {
-        if (uri == null) {
-            return;
-        }
-        final InputConnection inputConnection = getCurrentInputConnection();
-        if (inputConnection == null) {
-            return;
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
-            Toast.makeText(this, R.string.clipboard_image_unsupported, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            final ClipDescription description =
-                    new ClipDescription("clipboard note", new String[]{"image/*"});
-            final InputContentInfo contentInfo = new InputContentInfo(uri, description);
-            final boolean committed = inputConnection.commitContent(contentInfo,
-                    InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
-            if (!committed) {
-                Toast.makeText(this, R.string.clipboard_image_unsupported,
-                        Toast.LENGTH_SHORT).show();
-            }
-        } catch (final Exception e) {
-            Log.w(TAG, "Failed to commit image note", e);
-            Toast.makeText(this, R.string.clipboard_image_unsupported, Toast.LENGTH_SHORT).show();
-        }
     }
 
     private boolean showInputMethodPicker() {

@@ -29,7 +29,6 @@ import android.view.ViewGroup;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Bitmap;
-import android.net.Uri;
 import android.view.inputmethod.EditorInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -478,14 +477,6 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
         }
 
-        card.setOnClickListener(v -> {
-            if (imageUri != null) {
-                mLatinIME.commitImageNote(Uri.parse(imageUri));
-            } else {
-                mLatinIME.onTextInput(text);
-            }
-            hideClipboardView();
-        });
         card.setOnLongClickListener(v -> {
             showZoomOverlay(text, imageUri);
             return true;
