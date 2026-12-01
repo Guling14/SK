@@ -636,10 +636,19 @@ public class LatinIME extends InputMethodService implements KeyboardActionListen
             case Constants.CUSTOM_CODE_SHOW_INPUT_METHOD_PICKER:
                 return showInputMethodPicker();
             case Constants.CUSTOM_CODE_SHOW_CLIPBOARD:
+                if (!isClipboardEnabled()) {
+                    return true;
+                }
                 mKeyboardSwitcher.showClipboardView();
                 return true;
         }
         return false;
+    }
+
+    private boolean isClipboardEnabled() {
+        final SharedPreferences prefs =
+                PreferenceManagerCompat.getDeviceSharedPreferences(this);
+        return prefs.getBoolean(Settings.PREF_CLIPBOARD_ENABLED, true);
     }
 
     private boolean showInputMethodPicker() {

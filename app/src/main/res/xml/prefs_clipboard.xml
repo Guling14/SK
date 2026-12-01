@@ -5,4 +5,9 @@
         android:key="clipboard_enabled"
         android:title="@string/clipboard_enabled"
         android:defaultValue="true" />
+    <Preference
+        android:key="clipboard_manage_notes"
+        android:title="@string/clipboard_manage_notes"
+        android:summary="@string/clipboard_manage_notes_summary"
+        android:persistent="false" />
 </PreferenceScreen>

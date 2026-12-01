@@ -51,9 +51,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".latin.clipboard.ClipboardNotesActivity"
+            android:label="@string/clipboard_manage_notes"
+            android:exported="false"
+            android:theme="@style/platformSettingsTheme" />
+
         <receiver
-            android:name=".latin.SystemBroadcastReceiver"
-            android:exported="false">
+            android:name=".latin.SystemBroadcastReceiver"            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
             </intent-filter>
