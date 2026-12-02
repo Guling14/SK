@@ -26,11 +26,14 @@ import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -62,6 +65,8 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
     private MainKeyboardView mKeyboardView;
     private View mInputView;
+    /** Lazily created WebView for LaTeX/Markdown in the zoom overlay; null when not shown. */
+    private WebView mZoomWebView;
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
 
@@ -390,6 +395,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final InputView currentInputView = (InputView) LayoutInflater.from(mThemeContext).inflate(
                 R.layout.input_view, null);
 
+        destroyZoomWebView();
         mKeyboardView = currentInputView.findViewById(R.id.keyboard_view);
         mKeyboardView.setKeyboardActionListener(mLatinIME);
         mInputView = currentInputView;
@@ -400,10 +406,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final View zoomOverlay = currentInputView.findViewById(R.id.clipboard_zoom_overlay);
         if (zoomOverlay != null) {
-            zoomOverlay.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
+            zoomOverlay.setOnClickListener(v -> hideZoomOverlay(zoomOverlay));
             final View zoomClose = currentInputView.findViewById(R.id.clipboard_zoom_close);
             if (zoomClose != null) {
-                zoomClose.setOnClickListener(v -> zoomOverlay.setVisibility(View.GONE));
+                zoomClose.setOnClickListener(v -> hideZoomOverlay(zoomOverlay));
             }
         }
         return currentInputView;
@@ -483,21 +489,24 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 }
             }
         } else if (note.isLatex()) {
-            // LaTeX: render to bitmap for grid
-            final Bitmap bitmap = LatexRenderer.renderToBitmap(mLatinIME, note.text, 300, 150);
-            if (bitmap != null) {
+            // LaTeX: show the source right away and swap in the rendered bitmap once it is
+            // ready. Rendering must not block here: this runs on the main thread, which the
+            // WebView needs in order to render.
+            image.setVisibility(View.GONE);
+            if (textView != null) {
+                textView.setText(note.text);
+                textView.setVisibility(View.VISIBLE);
+            }
+            LatexRenderer.renderToBitmapAsync(mLatinIME, note.text, 300, 150, bitmap -> {
+                if (bitmap == null) {
+                    return; // keep showing the source text
+                }
                 image.setImageBitmap(bitmap);
                 image.setVisibility(View.VISIBLE);
                 if (textView != null) {
                     textView.setVisibility(View.GONE);
                 }
-            } else {
-                image.setVisibility(View.GONE);
-                if (textView != null) {
-                    textView.setText(note.text);
-                    textView.setVisibility(View.VISIBLE);
-                }
-            }
+            });
         } else if (note.isMarkdown()) {
             // Markdown: render as styled text
             if (textView != null) {
@@ -532,55 +541,42 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final ImageView image = overlay.findViewById(R.id.clipboard_zoom_image);
         final TextView textView = overlay.findViewById(R.id.clipboard_zoom_text);
+        final View scroll = overlay.findViewById(R.id.clipboard_zoom_scroll);
 
-        // Handle different formats
-        if (note.hasImage()) {
-            final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, note.imageUri, 1440);
-            if (image != null) {
-                if (bitmap != null) {
-                    image.setImageBitmap(bitmap);
-                    image.setVisibility(View.VISIBLE);
-                } else {
-                    image.setVisibility(View.GONE);
-                }
+        if (!note.hasImage() && (note.isLatex() || note.isMarkdown()) && overlay instanceof ViewGroup) {
+            // LaTeX / Markdown: render in a WebView that sits next to the (untouched) text views.
+            final WebView webView = obtainZoomWebView((ViewGroup) overlay);
+            if (note.isLatex()) {
+                LatexRenderer.renderToWebView(mLatinIME, webView, note.text);
+            } else {
+                MarkdownRenderer.renderToWebView(mLatinIME, webView, note.text);
             }
-            if (textView != null) {
-                textView.setText(note.text);
-                textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
+            webView.setVisibility(View.VISIBLE);
+            if (scroll != null) {
+                scroll.setVisibility(View.GONE);
             }
-        } else if (note.isLatex()) {
-            // LaTeX: render in WebView for zoom
-            final WebView webView = new WebView(mLatinIME);
-            webView.setLayoutParams(new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LatexRenderer.renderToWebView(mLatinIME, webView, note.text);
-            // Replace textView with WebView in the overlay
-            final ViewGroup container = (ViewGroup) textView.getParent();
-            final int index = container.indexOfChild(textView);
-            container.removeView(textView);
-            container.addView(webView, index, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (image != null) image.setVisibility(View.GONE);
-        } else if (note.isMarkdown()) {
-            // Markdown: render in WebView for zoom
-            final WebView webView = new WebView(mLatinIME);
-            webView.setLayoutParams(new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            MarkdownRenderer.renderToWebView(mLatinIME, webView, note.text);
-            // Replace textView with WebView in the overlay
-            final ViewGroup container = (ViewGroup) textView.getParent();
-            final int index = container.indexOfChild(textView);
-            container.removeView(textView);
-            container.addView(webView, index, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            if (image != null) image.setVisibility(View.GONE);
         } else {
-            // Plain text
+            destroyZoomWebView();
+            if (scroll != null) {
+                scroll.setVisibility(View.VISIBLE);
+            }
+            if (note.hasImage()) {
+                final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, note.imageUri, 1440);
+                if (image != null) {
+                    if (bitmap != null) {
+                        image.setImageBitmap(bitmap);
+                        image.setVisibility(View.VISIBLE);
+                    } else {
+                        image.setVisibility(View.GONE);
+                    }
+                }
+            } else if (image != null) {
+                image.setVisibility(View.GONE);
+            }
             if (textView != null) {
                 textView.setText(note.text);
                 textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
             }
-            if (image != null) image.setVisibility(View.GONE);
         }
 
         final View menuBtn = overlay.findViewById(R.id.clipboard_zoom_menu);
@@ -612,6 +608,42 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         overlay.bringToFront();
     }
 
+    /** Returns the zoom WebView, creating it on first use. It sits above the scroll view and
+     *  below the close/menu buttons, and is kept clear of them. */
+    private WebView obtainZoomWebView(final ViewGroup overlay) {
+        if (mZoomWebView != null && mZoomWebView.getParent() == overlay) {
+            return mZoomWebView;
+        }
+        destroyZoomWebView();
+        final WebView webView = new WebView(mLatinIME);
+        webView.setBackgroundColor(Color.TRANSPARENT);
+        final float density = mLatinIME.getResources().getDisplayMetrics().density;
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.setMarginEnd((int) (56 * density));
+        overlay.addView(webView, Math.min(1, overlay.getChildCount()), lp);
+        mZoomWebView = webView;
+        return webView;
+    }
+
+    private void destroyZoomWebView() {
+        final WebView webView = mZoomWebView;
+        if (webView == null) {
+            return;
+        }
+        mZoomWebView = null;
+        final ViewParent parent = webView.getParent();
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).removeView(webView);
+        }
+        webView.destroy();
+    }
+
+    private void hideZoomOverlay(final View overlay) {
+        overlay.setVisibility(View.GONE);
+        destroyZoomWebView();
+    }
+
     private void copyToClipboard(final String text) {
         try {
             final android.content.ClipboardManager clipboard =
@@ -635,6 +667,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         if (overlay != null) {
             overlay.setVisibility(View.GONE);
         }
+        destroyZoomWebView();
     }
 
     public boolean isClipboardViewVisible() {

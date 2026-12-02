@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+body { margin: 0; padding: 8px; background: transparent; font-family: sans-serif; font-size: 16px; line-height: 1.5; color: #212121; word-wrap: break-word; }
+h1 { font-size: 1.8em; font-weight: bold; margin: 0.5em 0; }
+h2 { font-size: 1.5em; font-weight: bold; margin: 0.5em 0; }
+h3, h4, h5, h6 { font-size: 1.3em; font-weight: bold; margin: 0.5em 0; }
+p { margin: 0.5em 0; }
+strong { font-weight: bold; }
+em { font-style: italic; }
+a { color: #1976d2; }
+code { font-family: monospace; background: #f5f5f5; padding: 0.1em 0.3em; border-radius: 3px; }
+pre { background: #f5f5f5; padding: 8px; border-radius: 4px; overflow-x: auto; }
+pre code { background: transparent; padding: 0; }
+ul, ol { margin: 0.5em 0; padding-left: 2em; }
+li { margin: 0.2em 0; }
+blockquote { border-left: 3px solid #ccc; margin: 0.5em 0; padding-left: 1em; color: #666; }
+table { border-collapse: collapse; width: 100%; margin: 0.5em 0; font-size: 0.9em; }
+th, td { border: 1px solid #ddd; padding: 6px 8px; text-align: left; }
+th { background: #f5f5f5; font-weight: bold; }
+hr { border: none; border-top: 1px solid #ddd; margin: 1em 0; }
+del { text-decoration: line-through; color: #999; }
+img { max-width: 100%; height: auto; }
+</style>
+</head>
+<body>
+<div id="output"></div>
+<script>
+// Small Markdown subset: headings, emphasis, code, links, images, lists, quotes, tables, rules.
+// All text is HTML-escaped before any markup is added, and URLs are restricted to safe schemes.
+
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function safeUrl(u) {
+  return /^(https?:|mailto:)/i.test(u) ? u : null;
+}
+
+function safeImageUrl(u) {
+  return /^(https:\/\/|data:image\/(png|jpe?g|gif|webp);base64,)/i.test(u) ? u : null;
+}
+
+function emphasis(t) {
+  t = t.replace(/\*\*(?!\s)(.+?)(?<!\s)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/(^|[^\w])__(?!\s)(.+?)(?<!\s)__(?!\w)/g, '$1<strong>$2</strong>');
+  t = t.replace(/\*(?![\s*])(.+?)(?<![\s*])\*/g, '<em>$1</em>');
+  t = t.replace(/(^|[^\w])_(?![\s_])(.+?)(?<![\s_])_(?!\w)/g, '$1<em>$2</em>');
+  t = t.replace(/~~(?!\s)(.+?)(?<!\s)~~/g, '<del>$1</del>');
+  return t;
+}
+
+// Input must already be HTML-escaped.
+function inline(src) {
+  const tokens = [];
+  const put = function (html) {
+    tokens.push(html);
+    return '\u0001' + (tokens.length - 1) + '\u0002';
+  };
+  let t = src.replace(/[\u0001\u0002]/g, '');
+  t = t.replace(/`([^`]+)`/g, function (m, c) { return put('<code>' + c + '</code>'); });
+  t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (m, alt, u) {
+    const s = safeImageUrl(u);
+    return put(s ? '<img src="' + s + '" alt="' + alt + '">' : alt);
+  });
+  t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (m, label, u) {
+    const s = safeUrl(u);
+    return put(s ? '<a href="' + s + '">' + emphasis(label) + '</a>' : emphasis(label));
+  });
+  t = emphasis(t);
+  for (let i = 0; i < 5 && /\u0001\d+\u0002/.test(t); i++) {
+    t = t.replace(/\u0001(\d+)\u0002/g, function (m, n) { return tokens[+n]; });
+  }
+  return t;
+}
+
+const LIST_RE = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
+const TABLE_ROW_RE = /^\s*\|.*\|\s*$/;
+const TABLE_SEP_RE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const HR_RE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const FENCE_RE = /^\s*```/;
+
+function isBlockStart(line) {
+  return FENCE_RE.test(line) || /^#{1,6}\s/.test(line) || /^\s*>/.test(line) ||
+         LIST_RE.test(line) || HR_RE.test(line) || TABLE_ROW_RE.test(line);
+}
+
+function splitRow(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
+}
+
+function parseMarkdown(md) {
+  const lines = String(md || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+
+    if (/^\s*$/.test(line)) { i++; continue; }
+
+    if (FENCE_RE.test(line)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++; // closing fence
+      out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+
+    if (HR_RE.test(line)) { out.push('<hr>'); i++; continue; }
+
+    m = line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/);
+    if (m) {
+      out.push('<h' + m[1].length + '>' + inline(esc(m[2])) + '</h' + m[1].length + '>');
+      i++;
+      continue;
+    }
+
+    if (/^\s*>/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push('<blockquote>' + parseMarkdown(buf.join('\n')) + '</blockquote>');
+      continue;
+    }
+
+    m = line.match(LIST_RE);
+    if (m) {
+      const ordered = /\d/.test(m[1]);
+      const items = [];
+      while (i < lines.length) {
+        const mm = lines[i].match(LIST_RE);
+        if (!mm || /\d/.test(mm[1]) !== ordered || HR_RE.test(lines[i])) break;
+        items.push(mm[2]);
+        i++;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      out.push('<' + tag + '>' + items.map(function (x) { return '<li>' + inline(esc(x)) + '</li>'; }).join('') + '</' + tag + '>');
+      continue;
+    }
+
+    if (TABLE_ROW_RE.test(line) && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1]) && /\|/.test(lines[i + 1])) {
+      const head = splitRow(line);
+      const align = splitRow(lines[i + 1]).map(function (c) {
+        const l = c.charAt(0) === ':', r = c.charAt(c.length - 1) === ':';
+        return l && r ? 'center' : r ? 'right' : l ? 'left' : '';
+      });
+      i += 2;
+      const cell = function (tag, text, k) {
+        return '<' + tag + (align[k] ? ' style="text-align:' + align[k] + '"' : '') + '>' + inline(esc(text)) + '</' + tag + '>';
+      };
+      let html = '<table><thead><tr>' + head.map(function (h, k) { return cell('th', h, k); }).join('') + '</tr></thead><tbody>';
+      while (i < lines.length && TABLE_ROW_RE.test(lines[i])) {
+        html += '<tr>' + splitRow(lines[i]).map(function (c, k) { return cell('td', c, k); }).join('') + '</tr>';
+        i++;
+      }
+      out.push(html + '</tbody></table>');
+      continue;
+    }
+
+    const buf = [line];
+    i++;
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !isBlockStart(lines[i])) { buf.push(lines[i]); i++; }
+    out.push('<p>' + buf.map(function (l) { return inline(esc(l)); }).join('<br>') + '</p>');
+  }
+  return out.join('\n');
+}
+
+function renderMarkdown(md) {
+  document.getElementById('output').innerHTML = parseMarkdown(md);
+}
+</script>
+</body>
+</html>

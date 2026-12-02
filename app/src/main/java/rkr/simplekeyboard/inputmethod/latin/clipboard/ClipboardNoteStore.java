@@ -19,6 +19,8 @@ package rkr.simplekeyboard.inputmethod.latin.clipboard;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.UserManager;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -120,11 +122,11 @@ public final class ClipboardNoteStore {
         }
     }
 
-    private final SharedPreferences mPrefs;
+    private final Context mContext;
+    private SharedPreferences mPrefs;
 
     private ClipboardNoteStore(final Context context) {
-        mPrefs = context.getApplicationContext()
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        mContext = context.getApplicationContext();
     }
 
     public static synchronized ClipboardNoteStore getInstance(final Context context) {
@@ -134,16 +136,38 @@ public final class ClipboardNoteStore {
         return sInstance;
     }
 
+    /**
+     * Returns the preferences file, or {@code null} while the device is still locked after boot.
+     *
+     * <p>The keyboard is direct-boot aware but the notes live in credential-protected storage,
+     * which cannot be opened until the user unlocks the device for the first time.</p>
+     */
+    private synchronized SharedPreferences prefs() {
+        if (mPrefs != null) {
+            return mPrefs;
+        }
+        final UserManager userManager = (UserManager) mContext.getSystemService(Context.USER_SERVICE);
+        if (userManager != null && !userManager.isUserUnlocked()) {
+            return null;
+        }
+        try {
+            mPrefs = mContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        } catch (final IllegalStateException e) {
+            Log.w(TAG, "Clipboard notes are not available yet", e);
+        }
+        return mPrefs;
+    }
+
     /** Returns the saved notes, newest first. */
-    public List<Note> getNotes() {
+    public synchronized List<Note> getNotes() {
         final List<Note> notes = new ArrayList<>();
-        final String raw = mPrefs.getString(KEY_NOTES, null);
+        final SharedPreferences prefs = prefs();
+        final String raw = prefs == null ? null : prefs.getString(KEY_NOTES, null);
         if (raw == null) {
             return notes;
         }
         try {
             final JSONArray array = new JSONArray(raw);
-            final long now = System.currentTimeMillis();
             for (int i = 0; i < array.length(); i++) {
                 final JSONObject object = array.getJSONObject(i);
                 final long id = object.optLong(KEY_ID, i + 1);
@@ -170,7 +194,7 @@ public final class ClipboardNoteStore {
         addNote(text, format, null);
     }
 
-    public void addNote(final String text, final String format, final String title) {
+    public synchronized void addNote(final String text, final String format, final String title) {
         final String trimmed = sanitize(text);
         if (trimmed.isEmpty()) {
             return;
@@ -189,7 +213,7 @@ public final class ClipboardNoteStore {
         addImageNote(imageUri, format, null);
     }
 
-    public void addImageNote(final String imageUri, final String format, final String title) {
+    public synchronized void addImageNote(final String imageUri, final String format, final String title) {
         if (imageUri == null || imageUri.isEmpty()) {
             return;
         }
@@ -207,7 +231,7 @@ public final class ClipboardNoteStore {
         updateNote(id, text, format, null);
     }
 
-    public void updateNote(final long id, final String text, final String format, final String title) {
+    public synchronized void updateNote(final long id, final String text, final String format, final String title) {
         final List<Note> notes = getNotes();
         for (int i = 0; i < notes.size(); i++) {
             final Note note = notes.get(i);
@@ -226,18 +250,40 @@ public final class ClipboardNoteStore {
         }
     }
 
-    public void deleteNote(final long id) {
+    public synchronized void deleteNote(final long id) {
         final List<Note> notes = getNotes();
         for (int i = 0; i < notes.size(); i++) {
             if (notes.get(i).id == id) {
-                notes.remove(i);
+                final Note removed = notes.remove(i);
                 saveNotes(notes);
+                releaseImagePermissionIfUnused(removed, notes);
                 return;
             }
         }
     }
 
-    public void editNote(final Context context, final long id) {
+    /**
+     * Gives back the persisted read permission of a deleted photo note. The system only allows a
+     * limited number of persisted URI grants per app, so unused ones must not pile up.
+     */
+    private void releaseImagePermissionIfUnused(final Note removed, final List<Note> remaining) {
+        if (!removed.hasImage()) {
+            return;
+        }
+        for (final Note note : remaining) {
+            if (removed.imageUri.equals(note.imageUri)) {
+                return;
+            }
+        }
+        try {
+            mContext.getContentResolver().releasePersistableUriPermission(
+                    Uri.parse(removed.imageUri), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (final RuntimeException e) {
+            Log.w(TAG, "Could not release photo permission", e);
+        }
+    }
+
+    public synchronized void editNote(final Context context, final long id) {
         final List<Note> notes = getNotes();
         Note targetNote = null;
         for (final Note note : notes) {
@@ -267,7 +313,12 @@ public final class ClipboardNoteStore {
         return text == null ? "" : text.trim();
     }
 
-    private void saveNotes(final List<Note> notes) {
+    private synchronized void saveNotes(final List<Note> notes) {
+        final SharedPreferences prefs = prefs();
+        if (prefs == null) {
+            Log.w(TAG, "Cannot save clipboard notes while the device is locked");
+            return;
+        }
         final JSONArray array = new JSONArray();
         for (final Note note : notes) {
             final JSONObject object = new JSONObject();
@@ -289,6 +340,6 @@ public final class ClipboardNoteStore {
             }
             array.put(object);
         }
-        mPrefs.edit().putString(KEY_NOTES, array.toString()).apply();
+        prefs.edit().putString(KEY_NOTES, array.toString()).apply();
     }
 }

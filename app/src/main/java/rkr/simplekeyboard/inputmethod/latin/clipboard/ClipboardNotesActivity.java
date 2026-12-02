@@ -26,6 +26,8 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -35,9 +37,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -87,8 +87,10 @@ public final class ClipboardNotesActivity extends Activity {
             return true;
         });
 
+        // Only on a fresh launch: after a configuration change the intent still carries the
+        // extra, which would re-open the dialog every time.
         final long editNoteId = getIntent().getLongExtra("edit_note_id", -1);
-        if (editNoteId != -1) {
+        if (icicle == null && editNoteId != -1) {
             final List<ClipboardNoteStore.Note> notes = mStore.getNotes();
             for (final ClipboardNoteStore.Note note : notes) {
                 if (note.id == editNoteId) {
@@ -150,8 +152,8 @@ public final class ClipboardNotesActivity extends Activity {
                 .setItems(formats, (dialog, which) -> {
                     switch (which) {
                         case 0: showPlainEditDialog(null); break;
-                        case 1: showMarkdownEditDialog(null); break;
-                        case 2: showLatexEditDialog(null); break;
+                        case 1: showPreviewEditDialog(null, ClipboardNoteStore.FORMAT_MARKDOWN); break;
+                        case 2: showPreviewEditDialog(null, ClipboardNoteStore.FORMAT_LATEX); break;
                         case 3: showDrawingDialog(); break;
                     }
                 })
@@ -160,7 +162,7 @@ public final class ClipboardNotesActivity extends Activity {
     }
 
     private void showDrawingDialog() {
-        Toast.makeText(this, "Gambar tangan - coming soon", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.drawing_coming_soon, Toast.LENGTH_SHORT).show();
     }
 
     private void pickImage() {
@@ -199,9 +201,9 @@ public final class ClipboardNotesActivity extends Activity {
 
     private void showEditDialogForNote(final ClipboardNoteStore.Note note) {
         if (note.isLatex()) {
-            showLatexEditDialog(note);
+            showPreviewEditDialog(note, ClipboardNoteStore.FORMAT_LATEX);
         } else if (note.isMarkdown()) {
-            showMarkdownEditDialog(note);
+            showPreviewEditDialog(note, ClipboardNoteStore.FORMAT_MARKDOWN);
         } else {
             showPlainEditDialog(note);
         }
@@ -261,7 +263,12 @@ public final class ClipboardNotesActivity extends Activity {
         builder.show();
     }
 
-    private void showLatexEditDialog(final ClipboardNoteStore.Note note) {
+    /**
+     * Editor for notes that have a rendered preview (LaTeX or Markdown): a source field with a
+     * live WebView preview underneath.
+     */
+    private void showPreviewEditDialog(final ClipboardNoteStore.Note note, final String format) {
+        final boolean isLatex = ClipboardNoteStore.FORMAT_LATEX.equals(format);
         final float density = getResources().getDisplayMetrics().density;
         final LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -270,7 +277,7 @@ public final class ClipboardNotesActivity extends Activity {
 
         // Source editor
         final TextView sourceLabel = new TextView(this);
-        sourceLabel.setText(R.string.latex_source);
+        sourceLabel.setText(isLatex ? R.string.latex_source : R.string.markdown_source);
         sourceLabel.setTextSize(14);
         sourceLabel.setPadding(0, 0, 0, (int) (4 * density));
         container.addView(sourceLabel);
@@ -279,7 +286,7 @@ public final class ClipboardNotesActivity extends Activity {
         sourceInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         sourceInput.setMinLines(5);
         sourceInput.setGravity(Gravity.TOP | Gravity.START);
-        sourceInput.setHint(R.string.latex_source);
+        sourceInput.setHint(isLatex ? R.string.latex_source : R.string.markdown_source);
         sourceInput.setTypeface(android.graphics.Typeface.MONOSPACE);
         if (note != null) {
             sourceInput.setText(note.text);
@@ -290,7 +297,7 @@ public final class ClipboardNotesActivity extends Activity {
 
         // Preview label
         final TextView previewLabel = new TextView(this);
-        previewLabel.setText(R.string.latex_preview);
+        previewLabel.setText(isLatex ? R.string.latex_preview : R.string.markdown_preview);
         previewLabel.setTextSize(14);
         previewLabel.setPadding(0, (int) (16 * density), 0, (int) (4 * density));
         container.addView(previewLabel);
@@ -299,34 +306,30 @@ public final class ClipboardNotesActivity extends Activity {
         final WebView previewWebView = new WebView(this);
         previewWebView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, (int) (200 * density)));
-        final WebSettings settings = previewWebView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccessFromFileURLs(true);
-        settings.setAllowUniversalAccessFromFileURLs(true);
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final Runnable renderNow = () -> {
+            final String source = sourceInput.getText().toString();
+            if (isLatex) {
+                LatexRenderer.renderToWebView(this, previewWebView, source);
+            } else {
+                MarkdownRenderer.renderToWebView(this, previewWebView, source);
+            }
+        };
 
         // Live preview update
         sourceInput.addTextChangedListener(new TextWatcher() {
-            private android.os.Handler handler = new android.os.Handler();
-            private Runnable pendingRender = null;
-
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(android.text.Editable s) {
-                if (pendingRender != null) {
-                    handler.removeCallbacks(pendingRender);
-                }
-                pendingRender = () -> {
-                    LatexRenderer.renderToWebView(ClipboardNotesActivity.this, previewWebView, s.toString());
-                };
-                handler.postDelayed(pendingRender, 300);
+                handler.removeCallbacks(renderNow);
+                handler.postDelayed(renderNow, 300);
             }
         });
 
         // Initial render
         if (note != null && note.text != null) {
-            LatexRenderer.renderToWebView(this, previewWebView, note.text);
+            renderNow.run();
         }
 
         container.addView(previewWebView);
@@ -338,104 +341,19 @@ public final class ClipboardNotesActivity extends Activity {
                 .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
                     final String text = sourceInput.getText().toString();
                     if (isNew) {
-                        mStore.addNote(text, ClipboardNoteStore.FORMAT_LATEX);
+                        mStore.addNote(text, format);
                     } else {
-                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_LATEX);
+                        mStore.updateNote(note.id, text, format);
                     }
                     reload();
                 })
-                .setNegativeButton(R.string.clipboard_cancel, null);
-        if (!isNew) {
-            builder.setNeutralButton(R.string.clipboard_delete,
-                    (dialog, which) -> showDeleteDialog(note));
-        }
-        builder.show();
-    }
-
-    private void showMarkdownEditDialog(final ClipboardNoteStore.Note note) {
-        final float density = getResources().getDisplayMetrics().density;
-        final LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        final int padding = (int) (16 * density);
-        container.setPadding(padding, padding / 2, padding, 0);
-
-        // Source editor
-        final TextView sourceLabel = new TextView(this);
-        sourceLabel.setText(R.string.markdown_source);
-        sourceLabel.setTextSize(14);
-        sourceLabel.setPadding(0, 0, 0, (int) (4 * density));
-        container.addView(sourceLabel);
-
-        final EditText sourceInput = new EditText(this);
-        sourceInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        sourceInput.setMinLines(5);
-        sourceInput.setGravity(Gravity.TOP | Gravity.START);
-        sourceInput.setHint(R.string.markdown_source);
-        sourceInput.setTypeface(android.graphics.Typeface.MONOSPACE);
-        if (note != null) {
-            sourceInput.setText(note.text);
-            sourceInput.setSelection(sourceInput.getText().length());
-        }
-        container.addView(sourceInput, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Preview label
-        final TextView previewLabel = new TextView(this);
-        previewLabel.setText(R.string.markdown_preview);
-        previewLabel.setTextSize(14);
-        previewLabel.setPadding(0, (int) (16 * density), 0, (int) (4 * density));
-        container.addView(previewLabel);
-
-        // Preview WebView
-        final WebView previewWebView = new WebView(this);
-        previewWebView.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (200 * density)));
-        final WebSettings settings = previewWebView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccessFromFileURLs(true);
-        settings.setAllowUniversalAccessFromFileURLs(true);
-
-        // Live preview update
-        sourceInput.addTextChangedListener(new TextWatcher() {
-            private android.os.Handler handler = new android.os.Handler();
-            private Runnable pendingRender = null;
-
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(android.text.Editable s) {
-                if (pendingRender != null) {
-                    handler.removeCallbacks(pendingRender);
-                }
-                pendingRender = () -> {
-                    MarkdownRenderer.renderToWebView(ClipboardNotesActivity.this, previewWebView, s.toString());
-                };
-                handler.postDelayed(pendingRender, 300);
-            }
-        });
-
-        // Initial render
-        if (note != null && note.text != null) {
-            MarkdownRenderer.renderToWebView(this, previewWebView, note.text);
-        }
-
-        container.addView(previewWebView);
-
-        final boolean isNew = note == null;
-        final AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle(isNew ? R.string.clipboard_add_note : R.string.clipboard_edit_note)
-                .setView(container)
-                .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
-                    final String text = sourceInput.getText().toString();
-                    if (isNew) {
-                        mStore.addNote(text, ClipboardNoteStore.FORMAT_MARKDOWN);
-                    } else {
-                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_MARKDOWN);
-                    }
-                    reload();
-                })
-                .setNegativeButton(R.string.clipboard_cancel, null);
+                .setNegativeButton(R.string.clipboard_cancel, null)
+                // Stop the pending preview and free the WebView, whichever way the dialog closes.
+                .setOnDismissListener(dialog -> {
+                    handler.removeCallbacksAndMessages(null);
+                    container.removeView(previewWebView);
+                    previewWebView.destroy();
+                });
         if (!isNew) {
             builder.setNeutralButton(R.string.clipboard_delete,
                     (dialog, which) -> showDeleteDialog(note));
