@@ -57,6 +57,8 @@ public final class ClipboardNoteStore {
     public static final String FORMAT_LATEX = "latex";
     /** Note format: hand-drawn image. */
     public static final String FORMAT_DRAWING = "drawing";
+    /** Note format: PDF document. */
+    public static final String FORMAT_PDF = "pdf";
 
     private static ClipboardNoteStore sInstance;
 
@@ -107,6 +109,10 @@ public final class ClipboardNoteStore {
             return FORMAT_DRAWING.equals(format);
         }
 
+        public boolean isPdf() {
+            return FORMAT_PDF.equals(format);
+        }
+
         public String getDisplayTitle() {
             if (title != null && !title.isEmpty()) {
                 return title;
@@ -114,6 +120,9 @@ public final class ClipboardNoteStore {
             if (text != null && !text.isEmpty()) {
                 String t = text.trim().replaceAll("\\s+", " ");
                 return t.length() > 30 ? t.substring(0, 30) + "..." : t;
+            }
+            if (isPdf()) {
+                return "PDF";
             }
             if (hasImage()) {
                 return "Gambar";
