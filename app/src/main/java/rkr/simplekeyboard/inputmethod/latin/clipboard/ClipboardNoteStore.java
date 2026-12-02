@@ -114,8 +114,9 @@ public final class ClipboardNoteStore {
         }
 
         public String getDisplayTitle() {
-            if (title != null && !title.isEmpty()) {
-                return title;
+            final String trimmedTitle = title == null ? "" : title.trim();
+            if (!trimmedTitle.isEmpty()) {
+                return trimmedTitle;
             }
             if (text != null && !text.isEmpty()) {
                 String t = text.trim().replaceAll("\\s+", " ");

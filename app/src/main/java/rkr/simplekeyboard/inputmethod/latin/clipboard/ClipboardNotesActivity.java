@@ -444,9 +444,11 @@ public final class ClipboardNotesActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.clipboard_edit_note)
                 .setView(input)
-                .setPositiveButton(R.string.clipboard_save, (dialog, which) ->
-                        mStore.updateNote(note.id, note.text, note.format,
-                                input.getText().toString()))
+                .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
+                    mStore.updateNote(note.id, note.text, note.format,
+                            input.getText().toString());
+                    reload();
+                })
                 .setNegativeButton(R.string.clipboard_cancel, null)
                 .show();
     }
