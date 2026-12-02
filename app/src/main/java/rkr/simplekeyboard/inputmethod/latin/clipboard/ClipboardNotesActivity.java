@@ -251,7 +251,7 @@ public final class ClipboardNotesActivity extends Activity {
 
     private void showEditDialogForNote(final ClipboardNoteStore.Note note) {
         if (note.isPdf()) {
-            Toast.makeText(this, R.string.pdf_read_in_keyboard, Toast.LENGTH_SHORT).show();
+            showPdfTitleDialog(note);
         } else if (note.isLatex()) {
             showPreviewEditDialog(note, ClipboardNoteStore.FORMAT_LATEX);
         } else if (note.isMarkdown()) {
@@ -278,6 +278,15 @@ public final class ClipboardNotesActivity extends Activity {
         final int padding = (int) (16 * density);
         container.setPadding(padding, padding / 2, padding, 0);
 
+        final EditText titleInput = new EditText(this);
+        titleInput.setSingleLine(true);
+        titleInput.setHint(R.string.clipboard_title_hint);
+        if (note != null && note.title != null) {
+            titleInput.setText(note.title);
+        }
+        container.addView(titleInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         if (note != null && note.hasImage()) {
             final Bitmap bitmap = NoteImageUtils.loadThumbnail(this, note.imageUri, 960);
             if (bitmap != null) {
@@ -300,10 +309,11 @@ public final class ClipboardNotesActivity extends Activity {
                 .setView(container)
                 .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
                     final String text = input.getText().toString();
+                    final String title = titleInput.getText().toString();
                     if (isNew) {
-                        mStore.addNote(text, ClipboardNoteStore.FORMAT_PLAIN);
+                        mStore.addNote(text, ClipboardNoteStore.FORMAT_PLAIN, title);
                     } else {
-                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_PLAIN);
+                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_PLAIN, title);
                     }
                     reload();
                 })
@@ -326,6 +336,15 @@ public final class ClipboardNotesActivity extends Activity {
         container.setOrientation(LinearLayout.VERTICAL);
         final int padding = (int) (16 * density);
         container.setPadding(padding, padding / 2, padding, 0);
+
+        final EditText titleInput = new EditText(this);
+        titleInput.setSingleLine(true);
+        titleInput.setHint(R.string.clipboard_title_hint);
+        if (note != null && note.title != null) {
+            titleInput.setText(note.title);
+        }
+        container.addView(titleInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Source editor
         final TextView sourceLabel = new TextView(this);
@@ -392,10 +411,11 @@ public final class ClipboardNotesActivity extends Activity {
                 .setView(container)
                 .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
                     final String text = sourceInput.getText().toString();
+                    final String title = titleInput.getText().toString();
                     if (isNew) {
-                        mStore.addNote(text, format);
+                        mStore.addNote(text, format, title);
                     } else {
-                        mStore.updateNote(note.id, text, format);
+                        mStore.updateNote(note.id, text, format, title);
                     }
                     reload();
                 })
@@ -411,6 +431,24 @@ public final class ClipboardNotesActivity extends Activity {
                     (dialog, which) -> showDeleteDialog(note));
         }
         builder.show();
+    }
+
+    private void showPdfTitleDialog(final ClipboardNoteStore.Note note) {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.clipboard_title_hint);
+        if (note.title != null) {
+            input.setText(note.title);
+            input.setSelection(input.getText().length());
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.clipboard_edit_note)
+                .setView(input)
+                .setPositiveButton(R.string.clipboard_save, (dialog, which) ->
+                        mStore.updateNote(note.id, note.text, note.format,
+                                input.getText().toString()))
+                .setNegativeButton(R.string.clipboard_cancel, null)
+                .show();
     }
 
     private void showDeleteDialog(final ClipboardNoteStore.Note note) {
