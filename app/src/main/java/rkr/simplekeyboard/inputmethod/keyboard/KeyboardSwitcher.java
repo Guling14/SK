@@ -655,16 +655,26 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     /** Shows {@code note} in the zoom overlay as a paginated PDF reader. */
-    private void showPdfReader(final ClipboardNoteStore.Note note, final View overlay) {
+    private void showPdfReader(final ClipboardNoteStore.Note note, final View overlay) { android.util.Log.d("PdfDiag", "showPdfReader called, overlay=" + overlay);
         stopPdfReader();
         mPdfUri = note.imageUri;
         mPdfPage = 0;
         mPdfPageCount = 0;
+        final String prefetchUri = note.imageUri;
+        final int prefetchGen = mPdfGeneration;
+        mPdfExecutor.execute(() -> {
+            final int count = PdfUtils.getPageCount(mLatinIME, prefetchUri);
+            mMainHandler.post(() -> {
+                if (prefetchGen != mPdfGeneration) return;
+                mPdfPageCount = count;
+                updatePdfNav();
+            });
+        });
 
         final View scroll = overlay.findViewById(R.id.clipboard_zoom_scroll);
         final View image = overlay.findViewById(R.id.clipboard_zoom_image);
         final View textView = overlay.findViewById(R.id.clipboard_zoom_text);
-        final View nav = overlay.findViewById(R.id.clipboard_pdf_nav);
+        final View nav = overlay.findViewById(R.id.clipboard_pdf_nav); android.util.Log.d("PdfDiag", "nav=" + nav);
         if (scroll != null) {
             scroll.setVisibility(View.GONE);
         }
@@ -675,12 +685,15 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             textView.setVisibility(View.GONE);
         }
         if (nav != null) {
-            nav.setVisibility(View.VISIBLE);
+            nav.setVisibility(View.VISIBLE); android.util.Log.d("PdfDiag", "nav set VISIBLE, parent=" + nav.getParent() + ", w=" + nav.getWidth() + ", h=" + nav.getHeight());
         }
 
         final WebView webView = obtainZoomWebView((ViewGroup) overlay);
         if (nav != null) {
-            nav.post(() -> setBottomInset(webView, nav.getHeight()));
+            nav.post(() -> {
+                setBottomInset(webView, nav.getHeight());
+                nav.bringToFront();
+            });
         }
         final WebSettings settings = webView.getSettings();
         settings.setAllowFileAccess(true);
@@ -711,7 +724,6 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             return;
         }
         final int generation = ++mPdfGeneration;
-        mPdfPage = Math.max(0, page);
 
         mPdfExecutor.execute(() -> {
             if (generation != mPdfGeneration) {
@@ -723,7 +735,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             }
             Bitmap bitmap = null;
             if (count > 0 && page >= 0 && page < count) {
-                bitmap = PdfUtils.renderPage(mLatinIME, uri, page, 1440, 2400);
+                bitmap = PdfUtils.renderPage(mLatinIME, uri, page, 1080, 1800);
             }
             if (generation != mPdfGeneration) {
                 if (bitmap != null) {
