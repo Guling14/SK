@@ -23,11 +23,13 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -59,6 +61,7 @@ public final class ClipboardNotesActivity extends Activity {
     private static final int MENU_ADD = Menu.FIRST;
     private static final int MENU_IMPORT_PHOTO = Menu.FIRST + 1;
     private static final int REQUEST_PICK_IMAGE = 1;
+    private static final int REQUEST_PICK_PDF = 2;
 
     private ClipboardNoteStore mStore;
     private NoteAdapter mAdapter;
@@ -145,7 +148,8 @@ public final class ClipboardNotesActivity extends Activity {
                 getString(R.string.format_plain),
                 getString(R.string.format_markdown),
                 getString(R.string.format_latex),
-                getString(R.string.format_drawing)
+                getString(R.string.format_drawing),
+                getString(R.string.format_pdf)
         };
         new AlertDialog.Builder(this)
                 .setTitle(R.string.choose_format)
@@ -155,6 +159,7 @@ public final class ClipboardNotesActivity extends Activity {
                         case 1: showPreviewEditDialog(null, ClipboardNoteStore.FORMAT_MARKDOWN); break;
                         case 2: showPreviewEditDialog(null, ClipboardNoteStore.FORMAT_LATEX); break;
                         case 3: showDrawingDialog(); break;
+                        case 4: pickPdf(); break;
                     }
                 })
                 .setNegativeButton(R.string.clipboard_cancel, null)
@@ -178,29 +183,76 @@ public final class ClipboardNotesActivity extends Activity {
         }
     }
 
+    private void pickPdf() {
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQUEST_PICK_PDF);
+        } catch (final Exception e) {
+            Log.w(TAG, "No PDF document provider available", e);
+        }
+    }
+
     @Override
     protected void onActivityResult(final int requestCode, final int resultCode,
             final Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_PICK_IMAGE || resultCode != RESULT_OK || data == null) {
+        if (resultCode != RESULT_OK || data == null) {
             return;
         }
         final Uri uri = data.getData();
         if (uri == null) {
             return;
         }
-        try {
-            getContentResolver().takePersistableUriPermission(uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        } catch (final SecurityException e) {
-            Log.w(TAG, "Could not persist photo permission", e);
+        if (requestCode == REQUEST_PICK_PDF) {
+            persistReadPermission(uri, "PDF");
+            mStore.addImageNote(uri.toString(), ClipboardNoteStore.FORMAT_PDF,
+                    queryDisplayName(uri));
+            reload();
+            return;
         }
+        if (requestCode != REQUEST_PICK_IMAGE) {
+            return;
+        }
+        persistReadPermission(uri, "photo");
         mStore.addImageNote(uri.toString(), ClipboardNoteStore.FORMAT_PLAIN);
         reload();
     }
 
+    private void persistReadPermission(final Uri uri, final String label) {
+        try {
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (final SecurityException e) {
+            Log.w(TAG, "Could not persist " + label + " permission", e);
+        }
+    }
+
+    private String queryDisplayName(final Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    final String name = cursor.getString(index);
+                    if (name != null && !name.isEmpty()) {
+                        return name;
+                    }
+                }
+            }
+        } catch (final RuntimeException e) {
+            Log.w(TAG, "Could not read PDF display name", e);
+        }
+        return "PDF";
+    }
+
     private void showEditDialogForNote(final ClipboardNoteStore.Note note) {
-        if (note.isLatex()) {
+        if (note.isPdf()) {
+            Toast.makeText(this, R.string.pdf_read_in_keyboard, Toast.LENGTH_SHORT).show();
+        } else if (note.isLatex()) {
             showPreviewEditDialog(note, ClipboardNoteStore.FORMAT_LATEX);
         } else if (note.isMarkdown()) {
             showPreviewEditDialog(note, ClipboardNoteStore.FORMAT_MARKDOWN);
@@ -406,7 +458,19 @@ public final class ClipboardNotesActivity extends Activity {
             final ImageView image = view.findViewById(R.id.clipboard_note_image);
             final TextView text = view.findViewById(R.id.clipboard_note_text);
 
-            if (note.hasImage()) {
+            if (note.isPdf()) {
+                final Bitmap bitmap =
+                        PdfUtils.loadThumbnail(parent.getContext(), note.imageUri, 720);
+                if (bitmap != null) {
+                    image.setImageBitmap(bitmap);
+                    image.setVisibility(View.VISIBLE);
+                    text.setVisibility(View.GONE);
+                } else {
+                    image.setVisibility(View.GONE);
+                    text.setText(note.getDisplayTitle());
+                    text.setVisibility(View.VISIBLE);
+                }
+            } else if (note.hasImage()) {
                 final Bitmap bitmap =
                         NoteImageUtils.loadThumbnail(parent.getContext(), note.imageUri, 720);
                 if (bitmap != null) {
