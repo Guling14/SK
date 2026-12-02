@@ -82,6 +82,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private int mPdfPage;
     private volatile int mPdfPageCount;
     private volatile int mPdfGeneration;
+    private File mPdfPageFile;
     private final ExecutorService mPdfExecutor = Executors.newSingleThreadExecutor();
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private LatinIME mLatinIME;
@@ -590,6 +591,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         } else if (!note.hasImage() && (note.isLatex() || note.isMarkdown()) && overlay instanceof ViewGroup) {
             // LaTeX / Markdown: render in a WebView that sits next to the (untouched) text views.
             final WebView webView = obtainZoomWebView((ViewGroup) overlay);
+            setBottomInset(webView, 0);
             if (note.isLatex()) {
                 LatexRenderer.renderToWebView(mLatinIME, webView, note.text);
             } else {
@@ -677,6 +679,9 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
 
         final WebView webView = obtainZoomWebView((ViewGroup) overlay);
+        if (nav != null) {
+            nav.post(() -> setBottomInset(webView, nav.getHeight()));
+        }
         final WebSettings settings = webView.getSettings();
         settings.setAllowFileAccess(true);
         settings.setBuiltInZoomControls(true);
@@ -707,9 +712,11 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final int generation = ++mPdfGeneration;
         mPdfPage = Math.max(0, page);
-        updatePdfNav();
 
         mPdfExecutor.execute(() -> {
+            if (generation != mPdfGeneration) {
+                return;
+            }
             int count = mPdfPageCount;
             if (count <= 0) {
                 count = PdfUtils.getPageCount(mLatinIME, uri);
@@ -726,12 +733,16 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             }
             final int pageCount = count;
             final File file = bitmap == null ? null
-                    : PdfUtils.writePngToCache(mLatinIME, bitmap, "clipboard_pdf_page.png");
+                    : PdfUtils.writePngToCache(mLatinIME, bitmap,
+                            "clipboard_pdf_" + generation + ".png");
             if (bitmap != null) {
                 bitmap.recycle();
             }
             mMainHandler.post(() -> {
                 if (generation != mPdfGeneration) {
+                    if (file != null) {
+                        file.delete();
+                    }
                     return;
                 }
                 if (pageCount <= 0 || file == null) {
@@ -743,15 +754,21 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 updatePdfNav();
                 final WebView webView = mZoomWebView;
                 if (webView == null) {
+                    file.delete();
                     return;
                 }
                 final String html = "<html><head><meta name=\"viewport\""
                         + " content=\"width=device-width, initial-scale=1\">"
                         + "<style>html,body{margin:0;padding:0;background:#fff;}"
                         + "img{width:100%;height:auto;display:block;}</style></head><body>"
-                        + "<img src=\"" + file.getName() + "#" + generation + "\"></body></html>";
+                        + "<img src=\"" + file.getName() + "\"></body></html>";
                 final String baseUrl = Uri.fromFile(file.getParentFile()) + "/";
                 webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+                final File previous = mPdfPageFile;
+                mPdfPageFile = file;
+                if (previous != null && !previous.equals(file)) {
+                    previous.delete();
+                }
             });
         });
     }
@@ -784,11 +801,16 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private void stopPdfReader() {
         mPdfGeneration++;
         mPdfUri = null;
+        mPdfPage = 0;
         mPdfPageCount = 0;
+        mPdfPageFile = null;
         if (mLatinIME != null) {
-            final File file = new File(mLatinIME.getCacheDir(), "clipboard_pdf_page.png");
-            if (file.exists()) {
-                file.delete();
+            final File[] files = mLatinIME.getCacheDir().listFiles(
+                    (dir, name) -> name.startsWith("clipboard_pdf_"));
+            if (files != null) {
+                for (final File file : files) {
+                    file.delete();
+                }
             }
         }
     }
@@ -809,6 +831,17 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         overlay.addView(webView, Math.min(1, overlay.getChildCount()), lp);
         mZoomWebView = webView;
         return webView;
+    }
+
+    private static void setBottomInset(final WebView webView, final int inset) {
+        final ViewGroup.LayoutParams params = webView.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+            if (margins.bottomMargin != inset) {
+                margins.bottomMargin = inset;
+                webView.setLayoutParams(margins);
+            }
+        }
     }
 
     private void destroyZoomWebView() {

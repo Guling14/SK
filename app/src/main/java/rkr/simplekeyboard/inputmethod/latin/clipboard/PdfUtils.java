@@ -134,7 +134,7 @@ public final class PdfUtils {
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
             return bitmap;
         } catch (final IOException | SecurityException | IllegalStateException
-                | IllegalArgumentException e) {
+                | IllegalArgumentException | OutOfMemoryError e) {
             return null;
         } finally {
             closeQuietly(page);
