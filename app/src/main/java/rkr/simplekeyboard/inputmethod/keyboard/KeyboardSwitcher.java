@@ -21,6 +21,8 @@ package rkr.simplekeyboard.inputmethod.keyboard;
 import android.content.Context;
 import android.content.res.Resources;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
@@ -31,7 +33,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
 import android.view.inputmethod.EditorInfo;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
@@ -39,6 +43,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.view.MenuItem;
 
 import rkr.simplekeyboard.inputmethod.R;
@@ -53,12 +58,17 @@ import rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardNoteStore;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.LatexRenderer;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.MarkdownRenderer;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.NoteImageUtils;
+import rkr.simplekeyboard.inputmethod.latin.clipboard.PdfUtils;
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings;
 import rkr.simplekeyboard.inputmethod.latin.settings.SettingsValues;
 import rkr.simplekeyboard.inputmethod.latin.utils.CapsModeUtils;
 import rkr.simplekeyboard.inputmethod.latin.utils.LanguageOnSpacebarUtils;
 import rkr.simplekeyboard.inputmethod.latin.utils.RecapitalizeStatus;
 import rkr.simplekeyboard.inputmethod.latin.utils.ResourceUtils;
+
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private static final String TAG = KeyboardSwitcher.class.getSimpleName();
@@ -67,6 +77,13 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private View mInputView;
     /** Lazily created WebView for LaTeX/Markdown in the zoom overlay; null when not shown. */
     private WebView mZoomWebView;
+    /** State for the PDF reader shown in the zoom overlay. */
+    private volatile String mPdfUri;
+    private int mPdfPage;
+    private volatile int mPdfPageCount;
+    private volatile int mPdfGeneration;
+    private final ExecutorService mPdfExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
     private LatinIME mLatinIME;
     private RichInputMethodManager mRichImm;
 
@@ -386,6 +403,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     }
 
     public View onCreateInputView() {
+        stopPdfReader();
         if (mKeyboardView != null) {
             mKeyboardView.closing();
         }
@@ -473,7 +491,20 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final TextView textView = card.findViewById(R.id.clipboard_note_text);
 
         // Handle image notes (takes precedence for display)
-        if (note.hasImage()) {
+        if (note.isPdf()) {
+            final Bitmap bitmap = PdfUtils.loadThumbnail(mLatinIME, note.imageUri, 720);
+            if (bitmap != null) {
+                image.setImageBitmap(bitmap);
+                image.setVisibility(View.VISIBLE);
+            } else {
+                image.setVisibility(View.GONE);
+            }
+            if (textView != null) {
+                textView.setText(note.getDisplayTitle());
+                textView.setVisibility(View.VISIBLE);
+            }
+            card.setOnClickListener(v -> showZoomOverlay(note));
+        } else if (note.hasImage()) {
             final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, note.imageUri, 720);
             if (bitmap != null) {
                 image.setImageBitmap(bitmap);
@@ -543,7 +574,17 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final TextView textView = overlay.findViewById(R.id.clipboard_zoom_text);
         final View scroll = overlay.findViewById(R.id.clipboard_zoom_scroll);
 
-        if (!note.hasImage() && (note.isLatex() || note.isMarkdown()) && overlay instanceof ViewGroup) {
+        if (!note.isPdf()) {
+            stopPdfReader();
+            final View pdfNav = overlay.findViewById(R.id.clipboard_pdf_nav);
+            if (pdfNav != null) {
+                pdfNav.setVisibility(View.GONE);
+            }
+        }
+
+        if (note.isPdf()) {
+            showPdfReader(note, overlay);
+        } else if (!note.hasImage() && (note.isLatex() || note.isMarkdown()) && overlay instanceof ViewGroup) {
             // LaTeX / Markdown: render in a WebView that sits next to the (untouched) text views.
             final WebView webView = obtainZoomWebView((ViewGroup) overlay);
             if (note.isLatex()) {
@@ -608,6 +649,147 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         overlay.bringToFront();
     }
 
+    /** Shows {@code note} in the zoom overlay as a paginated PDF reader. */
+    private void showPdfReader(final ClipboardNoteStore.Note note, final View overlay) {
+        stopPdfReader();
+        mPdfUri = note.imageUri;
+        mPdfPage = 0;
+        mPdfPageCount = 0;
+
+        final View scroll = overlay.findViewById(R.id.clipboard_zoom_scroll);
+        final View image = overlay.findViewById(R.id.clipboard_zoom_image);
+        final View textView = overlay.findViewById(R.id.clipboard_zoom_text);
+        final View nav = overlay.findViewById(R.id.clipboard_pdf_nav);
+        if (scroll != null) {
+            scroll.setVisibility(View.GONE);
+        }
+        if (image != null) {
+            image.setVisibility(View.GONE);
+        }
+        if (textView != null) {
+            textView.setVisibility(View.GONE);
+        }
+        if (nav != null) {
+            nav.setVisibility(View.VISIBLE);
+        }
+
+        final WebView webView = obtainZoomWebView((ViewGroup) overlay);
+        final WebSettings settings = webView.getSettings();
+        settings.setAllowFileAccess(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setJavaScriptEnabled(false);
+        webView.setBackgroundColor(Color.WHITE);
+        webView.setVisibility(View.VISIBLE);
+
+        final View prev = overlay.findViewById(R.id.clipboard_pdf_prev);
+        final View next = overlay.findViewById(R.id.clipboard_pdf_next);
+        if (prev != null) {
+            prev.setOnClickListener(v -> renderPdfPage(mPdfPage - 1));
+        }
+        if (next != null) {
+            next.setOnClickListener(v -> renderPdfPage(mPdfPage + 1));
+        }
+        updatePdfNav();
+        renderPdfPage(0);
+    }
+
+    /** Renders {@code page} off the main thread and shows only the newest request. */
+    private void renderPdfPage(final int page) {
+        final String uri = mPdfUri;
+        if (uri == null) {
+            return;
+        }
+        final int generation = ++mPdfGeneration;
+        mPdfPage = Math.max(0, page);
+        updatePdfNav();
+
+        mPdfExecutor.execute(() -> {
+            int count = mPdfPageCount;
+            if (count <= 0) {
+                count = PdfUtils.getPageCount(mLatinIME, uri);
+            }
+            Bitmap bitmap = null;
+            if (count > 0 && page >= 0 && page < count) {
+                bitmap = PdfUtils.renderPage(mLatinIME, uri, page, 1440, 2400);
+            }
+            if (generation != mPdfGeneration) {
+                if (bitmap != null) {
+                    bitmap.recycle();
+                }
+                return;
+            }
+            final int pageCount = count;
+            final File file = bitmap == null ? null
+                    : PdfUtils.writePngToCache(mLatinIME, bitmap, "clipboard_pdf_page.png");
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+            mMainHandler.post(() -> {
+                if (generation != mPdfGeneration) {
+                    return;
+                }
+                if (pageCount <= 0 || file == null) {
+                    Toast.makeText(mLatinIME, R.string.pdf_open_failed, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                mPdfPageCount = pageCount;
+                mPdfPage = Math.min(Math.max(page, 0), pageCount - 1);
+                updatePdfNav();
+                final WebView webView = mZoomWebView;
+                if (webView == null) {
+                    return;
+                }
+                final String html = "<html><head><meta name=\"viewport\""
+                        + " content=\"width=device-width, initial-scale=1\">"
+                        + "<style>html,body{margin:0;padding:0;background:#fff;}"
+                        + "img{width:100%;height:auto;display:block;}</style></head><body>"
+                        + "<img src=\"" + file.getName() + "#" + generation + "\"></body></html>";
+                final String baseUrl = Uri.fromFile(file.getParentFile()) + "/";
+                webView.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null);
+            });
+        });
+    }
+
+    private void updatePdfNav() {
+        if (mInputView == null) {
+            return;
+        }
+        final View overlay = mInputView.findViewById(R.id.clipboard_zoom_overlay);
+        if (overlay == null) {
+            return;
+        }
+        final TextView pageView = overlay.findViewById(R.id.clipboard_pdf_page);
+        if (pageView != null) {
+            pageView.setText(mPdfPageCount > 0
+                    ? mLatinIME.getString(R.string.pdf_page_format, mPdfPage + 1, mPdfPageCount)
+                    : "\u2026");
+        }
+        final View prev = overlay.findViewById(R.id.clipboard_pdf_prev);
+        if (prev != null) {
+            prev.setEnabled(mPdfPageCount > 0 && mPdfPage > 0);
+        }
+        final View next = overlay.findViewById(R.id.clipboard_pdf_next);
+        if (next != null) {
+            next.setEnabled(mPdfPageCount > 0 && mPdfPage < mPdfPageCount - 1);
+        }
+    }
+
+    /** Cancels pending renders and drops the temporary page image. */
+    private void stopPdfReader() {
+        mPdfGeneration++;
+        mPdfUri = null;
+        mPdfPageCount = 0;
+        if (mLatinIME != null) {
+            final File file = new File(mLatinIME.getCacheDir(), "clipboard_pdf_page.png");
+            if (file.exists()) {
+                file.delete();
+            }
+        }
+    }
+
     /** Returns the zoom WebView, creating it on first use. It sits above the scroll view and
      *  below the close/menu buttons, and is kept clear of them. */
     private WebView obtainZoomWebView(final ViewGroup overlay) {
@@ -641,6 +823,11 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
 
     private void hideZoomOverlay(final View overlay) {
         overlay.setVisibility(View.GONE);
+        final View pdfNav = overlay.findViewById(R.id.clipboard_pdf_nav);
+        if (pdfNav != null) {
+            pdfNav.setVisibility(View.GONE);
+        }
+        stopPdfReader();
         destroyZoomWebView();
     }
 
@@ -666,7 +853,12 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         final View overlay = mInputView.findViewById(R.id.clipboard_zoom_overlay);
         if (overlay != null) {
             overlay.setVisibility(View.GONE);
+            final View pdfNav = overlay.findViewById(R.id.clipboard_pdf_nav);
+            if (pdfNav != null) {
+                pdfNav.setVisibility(View.GONE);
+            }
         }
+        stopPdfReader();
         destroyZoomWebView();
     }
 

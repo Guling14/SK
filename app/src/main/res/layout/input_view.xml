@@ -175,6 +175,43 @@
                 android:textColor="#212121"
                 android:textSize="18sp"
                 android:textStyle="bold" />
+            <LinearLayout
+                android:id="@+id/clipboard_pdf_nav"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_marginEnd="56dp"
+                android:background="#F2F2F2"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+                <Button
+                    android:id="@+id/clipboard_pdf_prev"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="Halaman sebelumnya"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:text="&#8249;"
+                    android:textSize="24sp" />
+                <TextView
+                    android:id="@+id/clipboard_pdf_page"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:textColor="#212121"
+                    android:textSize="14sp" />
+                <Button
+                    android:id="@+id/clipboard_pdf_next"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:contentDescription="Halaman berikutnya"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:text="&#8250;"
+                    android:textSize="24sp" />
+            </LinearLayout>
         </FrameLayout>
     </FrameLayout>
 </rkr.simplekeyboard.inputmethod.latin.InputView>
