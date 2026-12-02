@@ -29,24 +29,43 @@
 
     <!-- Settings screen title for preferences [CHAR LIMIT=33]-->
     <string name="settings_screen_preferences">Preferences</string>
-    <string name="settings_screen_clipboard">Clipboard</string>
-    <string name="clipboard_enabled">Enable Clipboard</string>
-    <string name="clipboard_paste">Paste</string>
-    <string name="clipboard_close">Close</string>
-    <string name="clipboard_empty">Clipboard is empty</string>
-    <string name="clipboard_title">Clipboard</string>
-    <string name="clipboard_manage_notes">Clipboard notes</string>
-    <string name="clipboard_manage_notes_summary">Add, edit or delete saved notes</string>
+    <string name="settings_screen_clipboard">Catatan</string>
+    <string name="clipboard_enabled">Aktifkan Catatan</string>
+    <string name="clipboard_paste">Sisipkan</string>
+    <string name="clipboard_close">Tutup</string>
+    <string name="clipboard_empty">Catatan kosong</string>
+    <string name="clipboard_title">Catatan</string>
+    <string name="clipboard_manage_notes">Kelola Catatan</string>
+    <string name="clipboard_manage_notes_summary">Tambah, edit atau hapus catatan tersimpan</string>
     <string name="clipboard_no_notes">No notes yet. Add them in Settings &gt; Clipboard.</string>
-    <string name="clipboard_add_note">Add note</string>
-    <string name="clipboard_import_photo">Import photo</string>
-    <string name="clipboard_hold_to_zoom">Hold a note to read it larger</string>
-    <string name="clipboard_note_hint">Write a note or a caption for the photo</string>
-    <string name="clipboard_edit_note">Edit note</string>
-    <string name="clipboard_delete">Delete</string>
-    <string name="clipboard_delete_confirm">Delete this note?</string>
-    <string name="clipboard_save">Save</string>
-    <string name="clipboard_cancel">Cancel</string>
+    <string name="clipboard_add_note">Tambah catatan</string>
+    <string name="clipboard_import_photo">Import foto</string>
+    <string name="clipboard_hold_to_zoom">Tahan catatan untuk memperbesar</string>
+    <string name="clipboard_note_hint">Tulis catatan atau keterangan untuk foto</string>
+    <string name="clipboard_edit_note">Edit catatan</string>
+    <string name="clipboard_delete">Hapus</string>
+    <string name="clipboard_delete_confirm">Hapus catatan ini?</string>
+    <string name="clipboard_save">Simpan</string>
+    <string name="clipboard_cancel">Batal</string>
+
+    <!-- Format types -->
+    <string name="format_plain">Teks Biasa</string>
+    <string name="format_markdown">Markdown</string>
+    <string name="format_latex">LaTeX (Rumus)</string>
+    <string name="format_drawing">Gambar Tangan</string>
+
+    <!-- Editor -->
+    <string name="latex_preview">Pratinjau</string>
+    <string name="latex_source">Sumber LaTeX</string>
+    <string name="copy_latex">Salin LaTeX</string>
+    <string name="copy_markdown">Salin Markdown</string>
+    <string name="markdown_preview">Pratinjau</string>
+    <string name="markdown_source">Sumber Markdown</string>
+    <string name="choose_format">Pilih format catatan</string>
+
+    <!-- Menu -->
+    <string name="menu_copy_source">Salin Sumber</string>
+    <string name="menu_copy_rendered">Salin Hasil</string>
     <!-- Settings screen title for key press preferences [CHAR LIMIT=33]-->
     <string name="settings_screen_key_press">Key press</string>
     <!-- Settings screen title for appearance preferences [CHAR LIMIT=33] -->

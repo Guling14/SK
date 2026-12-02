@@ -17,6 +17,7 @@
 package rkr.simplekeyboard.inputmethod.latin.clipboard;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Log;
 
@@ -41,6 +42,19 @@ public final class ClipboardNoteStore {
     private static final String KEY_ID = "id";
     private static final String KEY_TEXT = "text";
     private static final String KEY_IMAGE = "image";
+    private static final String KEY_FORMAT = "format";
+    private static final String KEY_TITLE = "title";
+    private static final String KEY_CREATED_AT = "createdAt";
+    private static final String KEY_UPDATED_AT = "updatedAt";
+
+    /** Note format: plain text (default). */
+    public static final String FORMAT_PLAIN = "plain";
+    /** Note format: Markdown. */
+    public static final String FORMAT_MARKDOWN = "markdown";
+    /** Note format: LaTeX math. */
+    public static final String FORMAT_LATEX = "latex";
+    /** Note format: hand-drawn image. */
+    public static final String FORMAT_DRAWING = "drawing";
 
     private static ClipboardNoteStore sInstance;
 
@@ -49,15 +63,60 @@ public final class ClipboardNoteStore {
         public final long id;
         public final String text;
         public final String imageUri;
+        public final String format;
+        public final String title;
+        public final long createdAt;
+        public final long updatedAt;
 
-        Note(final long id, final String text, final String imageUri) {
+        Note(final long id, final String text, final String imageUri,
+                final String format, final String title, final long createdAt, final long updatedAt) {
             this.id = id;
             this.text = text;
             this.imageUri = imageUri;
+            this.format = format;
+            this.title = title;
+            this.createdAt = createdAt;
+            this.updatedAt = updatedAt;
+        }
+
+        /** @deprecated Use the full constructor. Kept for backward compatibility during migration. */
+        @Deprecated
+        Note(final long id, final String text, final String imageUri) {
+            this(id, text, imageUri, FORMAT_PLAIN, null, 0, 0);
         }
 
         public boolean hasImage() {
             return imageUri != null && !imageUri.isEmpty();
+        }
+
+        public boolean isPlain() {
+            return FORMAT_PLAIN.equals(format);
+        }
+
+        public boolean isMarkdown() {
+            return FORMAT_MARKDOWN.equals(format);
+        }
+
+        public boolean isLatex() {
+            return FORMAT_LATEX.equals(format);
+        }
+
+        public boolean isDrawing() {
+            return FORMAT_DRAWING.equals(format);
+        }
+
+        public String getDisplayTitle() {
+            if (title != null && !title.isEmpty()) {
+                return title;
+            }
+            if (text != null && !text.isEmpty()) {
+                String t = text.trim().replaceAll("\\s+", " ");
+                return t.length() > 30 ? t.substring(0, 30) + "..." : t;
+            }
+            if (hasImage()) {
+                return "Gambar";
+            }
+            return "Catatan kosong";
         }
     }
 
@@ -84,13 +143,18 @@ public final class ClipboardNoteStore {
         }
         try {
             final JSONArray array = new JSONArray(raw);
+            final long now = System.currentTimeMillis();
             for (int i = 0; i < array.length(); i++) {
                 final JSONObject object = array.getJSONObject(i);
-                notes.add(new Note(
-                        object.optLong(KEY_ID, i + 1),
-                        object.optString(KEY_TEXT, ""),
-                        object.has(KEY_IMAGE) && !object.isNull(KEY_IMAGE)
-                                ? object.optString(KEY_IMAGE, null) : null));
+                final long id = object.optLong(KEY_ID, i + 1);
+                final String text = object.optString(KEY_TEXT, "");
+                final String imageUri = object.has(KEY_IMAGE) && !object.isNull(KEY_IMAGE)
+                        ? object.optString(KEY_IMAGE, null) : null;
+                final String format = object.optString(KEY_FORMAT, FORMAT_PLAIN);
+                final String title = object.optString(KEY_TITLE, null);
+                final long createdAt = object.optLong(KEY_CREATED_AT, id); // fallback to id for old notes
+                final long updatedAt = object.optLong(KEY_UPDATED_AT, createdAt);
+                notes.add(new Note(id, text, imageUri, format, title, createdAt, updatedAt));
             }
         } catch (final JSONException e) {
             Log.e(TAG, "Failed to read clipboard notes", e);
@@ -99,25 +163,51 @@ public final class ClipboardNoteStore {
     }
 
     public void addNote(final String text) {
+        addNote(text, FORMAT_PLAIN, null);
+    }
+
+    public void addNote(final String text, final String format) {
+        addNote(text, format, null);
+    }
+
+    public void addNote(final String text, final String format, final String title) {
         final String trimmed = sanitize(text);
         if (trimmed.isEmpty()) {
             return;
         }
         final List<Note> notes = getNotes();
-        notes.add(0, new Note(nextId(notes), trimmed, null));
+        final long now = System.currentTimeMillis();
+        notes.add(0, new Note(nextId(notes), trimmed, null, format, title, now, now));
         saveNotes(notes);
     }
 
     public void addImageNote(final String imageUri) {
+        addImageNote(imageUri, FORMAT_PLAIN, null);
+    }
+
+    public void addImageNote(final String imageUri, final String format) {
+        addImageNote(imageUri, format, null);
+    }
+
+    public void addImageNote(final String imageUri, final String format, final String title) {
         if (imageUri == null || imageUri.isEmpty()) {
             return;
         }
         final List<Note> notes = getNotes();
-        notes.add(0, new Note(nextId(notes), "", imageUri));
+        final long now = System.currentTimeMillis();
+        notes.add(0, new Note(nextId(notes), "", imageUri, format, title, now, now));
         saveNotes(notes);
     }
 
     public void updateNote(final long id, final String text) {
+        updateNote(id, text, null, null);
+    }
+
+    public void updateNote(final long id, final String text, final String format) {
+        updateNote(id, text, format, null);
+    }
+
+    public void updateNote(final long id, final String text, final String format, final String title) {
         final List<Note> notes = getNotes();
         for (int i = 0; i < notes.size(); i++) {
             final Note note = notes.get(i);
@@ -126,7 +216,10 @@ public final class ClipboardNoteStore {
                 if (trimmed.isEmpty() && !note.hasImage()) {
                     return;
                 }
-                notes.set(i, new Note(id, trimmed, note.imageUri));
+                final String newFormat = format != null ? format : note.format;
+                final String newTitle = title != null ? title : note.title;
+                final long now = System.currentTimeMillis();
+                notes.set(i, new Note(id, trimmed, note.imageUri, newFormat, newTitle, note.createdAt, now));
                 saveNotes(notes);
                 return;
             }
@@ -142,6 +235,24 @@ public final class ClipboardNoteStore {
                 return;
             }
         }
+    }
+
+    public void editNote(final Context context, final long id) {
+        final List<Note> notes = getNotes();
+        Note targetNote = null;
+        for (final Note note : notes) {
+            if (note.id == id) {
+                targetNote = note;
+                break;
+            }
+        }
+        if (targetNote == null) {
+            return;
+        }
+        final Intent intent = new Intent(context, ClipboardNotesActivity.class);
+        intent.putExtra("edit_note_id", id);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(intent);
     }
 
     private static long nextId(final List<Note> notes) {
@@ -166,6 +277,12 @@ public final class ClipboardNoteStore {
                 if (note.hasImage()) {
                     object.put(KEY_IMAGE, note.imageUri);
                 }
+                object.put(KEY_FORMAT, note.format);
+                if (note.title != null) {
+                    object.put(KEY_TITLE, note.title);
+                }
+                object.put(KEY_CREATED_AT, note.createdAt);
+                object.put(KEY_UPDATED_AT, note.updatedAt);
             } catch (final JSONException e) {
                 Log.e(TAG, "Failed to build clipboard note", e);
                 continue;

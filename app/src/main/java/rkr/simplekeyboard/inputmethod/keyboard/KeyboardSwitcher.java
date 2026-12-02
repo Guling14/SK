@@ -30,9 +30,13 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.Bitmap;
 import android.view.inputmethod.EditorInfo;
+import android.webkit.WebView;
+import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
+import android.view.MenuItem;
 
 import rkr.simplekeyboard.inputmethod.R;
 import rkr.simplekeyboard.inputmethod.event.Event;
@@ -43,6 +47,8 @@ import rkr.simplekeyboard.inputmethod.latin.InputView;
 import rkr.simplekeyboard.inputmethod.latin.LatinIME;
 import rkr.simplekeyboard.inputmethod.latin.RichInputMethodManager;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.ClipboardNoteStore;
+import rkr.simplekeyboard.inputmethod.latin.clipboard.LatexRenderer;
+import rkr.simplekeyboard.inputmethod.latin.clipboard.MarkdownRenderer;
 import rkr.simplekeyboard.inputmethod.latin.clipboard.NoteImageUtils;
 import rkr.simplekeyboard.inputmethod.latin.settings.Settings;
 import rkr.simplekeyboard.inputmethod.latin.settings.SettingsValues;
@@ -409,7 +415,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final View panel = mInputView.findViewById(R.id.clipboard_panel);
         final View scrollView = mInputView.findViewById(R.id.clipboard_scroll);
-        final LinearLayout content = mInputView.findViewById(R.id.clipboard_content);
+        final GridLayout content = mInputView.findViewById(R.id.clipboard_content);
         final View emptyView = mInputView.findViewById(R.id.clipboard_empty);
         if (panel == null || content == null) {
             return;
@@ -418,21 +424,9 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         content.removeAllViews();
         int count = 0;
 
-        final ClipboardManager clipboard =
-                (ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
-        if (clipboard != null && clipboard.hasPrimaryClip()) {
-            final ClipData clipData = clipboard.getPrimaryClip();
-            if (clipData != null && clipData.getItemCount() > 0) {
-                final CharSequence text = clipData.getItemAt(0).coerceToText(mLatinIME);
-                if (text != null && text.length() > 0) {
-                    content.addView(createNoteCard(text.toString(), null));
-                    count++;
-                }
-            }
-        }
         for (final ClipboardNoteStore.Note note :
                 ClipboardNoteStore.getInstance(mLatinIME).getNotes()) {
-            content.addView(createNoteCard(note.text, note.hasImage() ? note.imageUri : null));
+            addGridCard(content, createNoteCard(note, note.id));
             count++;
         }
 
@@ -457,34 +451,78 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         panel.bringToFront();
     }
 
-    private View createNoteCard(final String text, final String imageUri) {
+    private void addGridCard(final GridLayout parent, final View card) {
+        final GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = 0;
+        lp.height = GridLayout.LayoutParams.WRAP_CONTENT;
+        lp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+        lp.setMargins(8, 8, 8, 8);
+        parent.addView(card, lp);
+    }
+
+    private View createNoteCard(final ClipboardNoteStore.Note note, final long noteId) {
         final View card = LayoutInflater.from(mThemeContext)
                 .inflate(R.layout.clipboard_note_item_dark, (ViewGroup) mInputView, false);
         final ImageView image = card.findViewById(R.id.clipboard_note_image);
         final TextView textView = card.findViewById(R.id.clipboard_note_text);
 
-        if (image != null) {
-            final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, imageUri, 720);
+        // Handle image notes (takes precedence for display)
+        if (note.hasImage()) {
+            final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, note.imageUri, 720);
             if (bitmap != null) {
                 image.setImageBitmap(bitmap);
                 image.setVisibility(View.VISIBLE);
+                if (textView != null) {
+                    textView.setVisibility(View.GONE);
+                }
             } else {
                 image.setVisibility(View.GONE);
+                if (textView != null) {
+                    textView.setText(note.text);
+                    textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
+                }
             }
-        }
-        if (textView != null) {
-            textView.setText(text);
-            textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+        } else if (note.isLatex()) {
+            // LaTeX: render to bitmap for grid
+            final Bitmap bitmap = LatexRenderer.renderToBitmap(mLatinIME, note.text, 300, 150);
+            if (bitmap != null) {
+                image.setImageBitmap(bitmap);
+                image.setVisibility(View.VISIBLE);
+                if (textView != null) {
+                    textView.setVisibility(View.GONE);
+                }
+            } else {
+                image.setVisibility(View.GONE);
+                if (textView != null) {
+                    textView.setText(note.text);
+                    textView.setVisibility(View.VISIBLE);
+                }
+            }
+        } else if (note.isMarkdown()) {
+            // Markdown: render as styled text
+            if (textView != null) {
+                textView.setText(MarkdownRenderer.renderToSpanned(note.text));
+                textView.setVisibility(View.VISIBLE);
+            }
+            image.setVisibility(View.GONE);
+        } else {
+            // Plain text
+            if (textView != null) {
+                textView.setText(note.text);
+                textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+            image.setVisibility(View.GONE);
         }
 
+        card.setTag(noteId);
         card.setOnLongClickListener(v -> {
-            showZoomOverlay(text, imageUri);
+            showZoomOverlay(note);
             return true;
         });
         return card;
     }
 
-    private void showZoomOverlay(final String text, final String imageUri) {
+    private void showZoomOverlay(final ClipboardNoteStore.Note note) {
         if (mInputView == null) {
             return;
         }
@@ -494,21 +532,95 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
         }
         final ImageView image = overlay.findViewById(R.id.clipboard_zoom_image);
         final TextView textView = overlay.findViewById(R.id.clipboard_zoom_text);
-        final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, imageUri, 1440);
-        if (image != null) {
-            if (bitmap != null) {
-                image.setImageBitmap(bitmap);
-                image.setVisibility(View.VISIBLE);
-            } else {
-                image.setVisibility(View.GONE);
+
+        // Handle different formats
+        if (note.hasImage()) {
+            final Bitmap bitmap = NoteImageUtils.loadThumbnail(mLatinIME, note.imageUri, 1440);
+            if (image != null) {
+                if (bitmap != null) {
+                    image.setImageBitmap(bitmap);
+                    image.setVisibility(View.VISIBLE);
+                } else {
+                    image.setVisibility(View.GONE);
+                }
             }
+            if (textView != null) {
+                textView.setText(note.text);
+                textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        } else if (note.isLatex()) {
+            // LaTeX: render in WebView for zoom
+            final WebView webView = new WebView(mLatinIME);
+            webView.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LatexRenderer.renderToWebView(mLatinIME, webView, note.text);
+            // Replace textView with WebView in the overlay
+            final ViewGroup container = (ViewGroup) textView.getParent();
+            final int index = container.indexOfChild(textView);
+            container.removeView(textView);
+            container.addView(webView, index, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (image != null) image.setVisibility(View.GONE);
+        } else if (note.isMarkdown()) {
+            // Markdown: render in WebView for zoom
+            final WebView webView = new WebView(mLatinIME);
+            webView.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            MarkdownRenderer.renderToWebView(mLatinIME, webView, note.text);
+            // Replace textView with WebView in the overlay
+            final ViewGroup container = (ViewGroup) textView.getParent();
+            final int index = container.indexOfChild(textView);
+            container.removeView(textView);
+            container.addView(webView, index, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (image != null) image.setVisibility(View.GONE);
+        } else {
+            // Plain text
+            if (textView != null) {
+                textView.setText(note.text);
+                textView.setVisibility(note.text == null || note.text.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+            if (image != null) image.setVisibility(View.GONE);
         }
-        if (textView != null) {
-            textView.setText(text);
-            textView.setVisibility(text == null || text.isEmpty() ? View.GONE : View.VISIBLE);
+
+        final View menuBtn = overlay.findViewById(R.id.clipboard_zoom_menu);
+        if (menuBtn != null) {
+            menuBtn.setOnClickListener(v -> {
+                final PopupMenu popup = new PopupMenu(mLatinIME, v);
+                // Add "Salin Sumber" for LaTeX/Markdown
+                if (note.isLatex()) {
+                    popup.getMenu().add(R.string.copy_latex).setOnMenuItemClickListener(item -> {
+                        copyToClipboard(note.text);
+                        return true;
+                    });
+                } else if (note.isMarkdown()) {
+                    popup.getMenu().add(R.string.copy_markdown).setOnMenuItemClickListener(item -> {
+                        copyToClipboard(note.text);
+                        return true;
+                    });
+                }
+                popup.getMenu().add(R.string.clipboard_delete).setOnMenuItemClickListener(item -> {
+                    ClipboardNoteStore.getInstance(mLatinIME).deleteNote(note.id);
+                    hideClipboardView();
+                    showClipboardView();
+                    return true;
+                });
+                popup.show();
+            });
         }
         overlay.setVisibility(View.VISIBLE);
         overlay.bringToFront();
+    }
+
+    private void copyToClipboard(final String text) {
+        try {
+            final android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) mLatinIME.getSystemService(Context.CLIPBOARD_SERVICE);
+            final android.content.ClipData clip = android.content.ClipData.newPlainText("Note", text);
+            clipboard.setPrimaryClip(clip);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to copy to clipboard", e);
+        }
     }
 
     public void hideClipboardView() {

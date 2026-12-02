@@ -88,13 +88,14 @@
             android:clickable="true"
             android:fillViewport="true"
             android:scrollbars="vertical">
-            <LinearLayout
+            <android.widget.GridLayout
                 android:id="@+id/clipboard_content"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp" />
+                android:alignmentMode="alignMargins"
+                android:columnCount="3"
+                android:padding="8dp"
+                android:useDefaultMargins="true" />
         </ScrollView>
         <TextView
             android:id="@+id/clipboard_empty"
@@ -155,6 +156,22 @@
                 android:gravity="center"
                 android:contentDescription="@string/clipboard_close"
                 android:text="&#10005;"
+                android:textColor="#212121"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/clipboard_zoom_menu"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="top|end"
+                android:layout_marginTop="56dp"
+                android:layout_marginEnd="8dp"
+                android:background="#1F000000"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:contentDescription="Menu"
+                android:text="&#8942;"
                 android:textColor="#212121"
                 android:textSize="18sp"
                 android:textStyle="bold" />

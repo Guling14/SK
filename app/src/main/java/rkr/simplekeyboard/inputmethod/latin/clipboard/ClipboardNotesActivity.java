@@ -19,11 +19,15 @@ package rkr.simplekeyboard.inputmethod.latin.clipboard;
 import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -31,12 +35,16 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -73,11 +81,22 @@ public final class ClipboardNotesActivity extends Activity {
         mListView.setEmptyView(findViewById(R.id.clipboard_notes_empty));
         mListView.setAdapter(mAdapter);
         mListView.setOnItemClickListener(
-                (parent, view, position, id) -> showEditDialog(mAdapter.getItem(position)));
+                (parent, view, position, id) -> showEditDialogForNote(mAdapter.getItem(position)));
         mListView.setOnItemLongClickListener((parent, view, position, id) -> {
             showDeleteDialog(mAdapter.getItem(position));
             return true;
         });
+
+        final long editNoteId = getIntent().getLongExtra("edit_note_id", -1);
+        if (editNoteId != -1) {
+            final List<ClipboardNoteStore.Note> notes = mStore.getNotes();
+            for (final ClipboardNoteStore.Note note : notes) {
+                if (note.id == editNoteId) {
+                    showEditDialogForNote(note);
+                    break;
+                }
+            }
+        }
     }
 
     @Override
@@ -109,7 +128,7 @@ public final class ClipboardNotesActivity extends Activity {
             return true;
         }
         if (itemId == MENU_ADD) {
-            showEditDialog(null);
+            showFormatPicker();
             return true;
         }
         if (itemId == MENU_IMPORT_PHOTO) {
@@ -117,6 +136,31 @@ public final class ClipboardNotesActivity extends Activity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void showFormatPicker() {
+        final String[] formats = new String[] {
+                getString(R.string.format_plain),
+                getString(R.string.format_markdown),
+                getString(R.string.format_latex),
+                getString(R.string.format_drawing)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.choose_format)
+                .setItems(formats, (dialog, which) -> {
+                    switch (which) {
+                        case 0: showPlainEditDialog(null); break;
+                        case 1: showMarkdownEditDialog(null); break;
+                        case 2: showLatexEditDialog(null); break;
+                        case 3: showDrawingDialog(); break;
+                    }
+                })
+                .setNegativeButton(R.string.clipboard_cancel, null)
+                .show();
+    }
+
+    private void showDrawingDialog() {
+        Toast.makeText(this, "Gambar tangan - coming soon", Toast.LENGTH_SHORT).show();
     }
 
     private void pickImage() {
@@ -149,11 +193,21 @@ public final class ClipboardNotesActivity extends Activity {
         } catch (final SecurityException e) {
             Log.w(TAG, "Could not persist photo permission", e);
         }
-        mStore.addImageNote(uri.toString());
+        mStore.addImageNote(uri.toString(), ClipboardNoteStore.FORMAT_PLAIN);
         reload();
     }
 
-    private void showEditDialog(final ClipboardNoteStore.Note note) {
+    private void showEditDialogForNote(final ClipboardNoteStore.Note note) {
+        if (note.isLatex()) {
+            showLatexEditDialog(note);
+        } else if (note.isMarkdown()) {
+            showMarkdownEditDialog(note);
+        } else {
+            showPlainEditDialog(note);
+        }
+    }
+
+    private void showPlainEditDialog(final ClipboardNoteStore.Note note) {
         final float density = getResources().getDisplayMetrics().density;
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -193,9 +247,191 @@ public final class ClipboardNotesActivity extends Activity {
                 .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
                     final String text = input.getText().toString();
                     if (isNew) {
-                        mStore.addNote(text);
+                        mStore.addNote(text, ClipboardNoteStore.FORMAT_PLAIN);
                     } else {
-                        mStore.updateNote(note.id, text);
+                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_PLAIN);
+                    }
+                    reload();
+                })
+                .setNegativeButton(R.string.clipboard_cancel, null);
+        if (!isNew) {
+            builder.setNeutralButton(R.string.clipboard_delete,
+                    (dialog, which) -> showDeleteDialog(note));
+        }
+        builder.show();
+    }
+
+    private void showLatexEditDialog(final ClipboardNoteStore.Note note) {
+        final float density = getResources().getDisplayMetrics().density;
+        final LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        final int padding = (int) (16 * density);
+        container.setPadding(padding, padding / 2, padding, 0);
+
+        // Source editor
+        final TextView sourceLabel = new TextView(this);
+        sourceLabel.setText(R.string.latex_source);
+        sourceLabel.setTextSize(14);
+        sourceLabel.setPadding(0, 0, 0, (int) (4 * density));
+        container.addView(sourceLabel);
+
+        final EditText sourceInput = new EditText(this);
+        sourceInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        sourceInput.setMinLines(5);
+        sourceInput.setGravity(Gravity.TOP | Gravity.START);
+        sourceInput.setHint(R.string.latex_source);
+        sourceInput.setTypeface(android.graphics.Typeface.MONOSPACE);
+        if (note != null) {
+            sourceInput.setText(note.text);
+            sourceInput.setSelection(sourceInput.getText().length());
+        }
+        container.addView(sourceInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Preview label
+        final TextView previewLabel = new TextView(this);
+        previewLabel.setText(R.string.latex_preview);
+        previewLabel.setTextSize(14);
+        previewLabel.setPadding(0, (int) (16 * density), 0, (int) (4 * density));
+        container.addView(previewLabel);
+
+        // Preview WebView
+        final WebView previewWebView = new WebView(this);
+        previewWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (200 * density)));
+        final WebSettings settings = previewWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
+
+        // Live preview update
+        sourceInput.addTextChangedListener(new TextWatcher() {
+            private android.os.Handler handler = new android.os.Handler();
+            private Runnable pendingRender = null;
+
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                if (pendingRender != null) {
+                    handler.removeCallbacks(pendingRender);
+                }
+                pendingRender = () -> {
+                    LatexRenderer.renderToWebView(ClipboardNotesActivity.this, previewWebView, s.toString());
+                };
+                handler.postDelayed(pendingRender, 300);
+            }
+        });
+
+        // Initial render
+        if (note != null && note.text != null) {
+            LatexRenderer.renderToWebView(this, previewWebView, note.text);
+        }
+
+        container.addView(previewWebView);
+
+        final boolean isNew = note == null;
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(isNew ? R.string.clipboard_add_note : R.string.clipboard_edit_note)
+                .setView(container)
+                .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
+                    final String text = sourceInput.getText().toString();
+                    if (isNew) {
+                        mStore.addNote(text, ClipboardNoteStore.FORMAT_LATEX);
+                    } else {
+                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_LATEX);
+                    }
+                    reload();
+                })
+                .setNegativeButton(R.string.clipboard_cancel, null);
+        if (!isNew) {
+            builder.setNeutralButton(R.string.clipboard_delete,
+                    (dialog, which) -> showDeleteDialog(note));
+        }
+        builder.show();
+    }
+
+    private void showMarkdownEditDialog(final ClipboardNoteStore.Note note) {
+        final float density = getResources().getDisplayMetrics().density;
+        final LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        final int padding = (int) (16 * density);
+        container.setPadding(padding, padding / 2, padding, 0);
+
+        // Source editor
+        final TextView sourceLabel = new TextView(this);
+        sourceLabel.setText(R.string.markdown_source);
+        sourceLabel.setTextSize(14);
+        sourceLabel.setPadding(0, 0, 0, (int) (4 * density));
+        container.addView(sourceLabel);
+
+        final EditText sourceInput = new EditText(this);
+        sourceInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        sourceInput.setMinLines(5);
+        sourceInput.setGravity(Gravity.TOP | Gravity.START);
+        sourceInput.setHint(R.string.markdown_source);
+        sourceInput.setTypeface(android.graphics.Typeface.MONOSPACE);
+        if (note != null) {
+            sourceInput.setText(note.text);
+            sourceInput.setSelection(sourceInput.getText().length());
+        }
+        container.addView(sourceInput, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Preview label
+        final TextView previewLabel = new TextView(this);
+        previewLabel.setText(R.string.markdown_preview);
+        previewLabel.setTextSize(14);
+        previewLabel.setPadding(0, (int) (16 * density), 0, (int) (4 * density));
+        container.addView(previewLabel);
+
+        // Preview WebView
+        final WebView previewWebView = new WebView(this);
+        previewWebView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (200 * density)));
+        final WebSettings settings = previewWebView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccessFromFileURLs(true);
+        settings.setAllowUniversalAccessFromFileURLs(true);
+
+        // Live preview update
+        sourceInput.addTextChangedListener(new TextWatcher() {
+            private android.os.Handler handler = new android.os.Handler();
+            private Runnable pendingRender = null;
+
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                if (pendingRender != null) {
+                    handler.removeCallbacks(pendingRender);
+                }
+                pendingRender = () -> {
+                    MarkdownRenderer.renderToWebView(ClipboardNotesActivity.this, previewWebView, s.toString());
+                };
+                handler.postDelayed(pendingRender, 300);
+            }
+        });
+
+        // Initial render
+        if (note != null && note.text != null) {
+            MarkdownRenderer.renderToWebView(this, previewWebView, note.text);
+        }
+
+        container.addView(previewWebView);
+
+        final boolean isNew = note == null;
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(isNew ? R.string.clipboard_add_note : R.string.clipboard_edit_note)
+                .setView(container)
+                .setPositiveButton(R.string.clipboard_save, (dialog, which) -> {
+                    final String text = sourceInput.getText().toString();
+                    if (isNew) {
+                        mStore.addNote(text, ClipboardNoteStore.FORMAT_MARKDOWN);
+                    } else {
+                        mStore.updateNote(note.id, text, ClipboardNoteStore.FORMAT_MARKDOWN);
                     }
                     reload();
                 })
@@ -258,14 +494,31 @@ public final class ClipboardNotesActivity extends Activity {
                 if (bitmap != null) {
                     image.setImageBitmap(bitmap);
                     image.setVisibility(View.VISIBLE);
+                    text.setVisibility(View.GONE);
                 } else {
                     image.setVisibility(View.GONE);
+                    text.setText(note.text);
+                    text.setVisibility(note.text.isEmpty() ? View.GONE : View.VISIBLE);
                 }
+            } else if (note.isLatex()) {
+                // Show LaTeX source preview (first 2 lines)
+                image.setVisibility(View.GONE);
+                String preview = note.text;
+                if (preview != null && preview.length() > 100) {
+                    preview = preview.substring(0, 100) + "...";
+                }
+                text.setText(preview);
+                text.setVisibility(View.VISIBLE);
+            } else if (note.isMarkdown()) {
+                // Show rendered markdown preview
+                image.setVisibility(View.GONE);
+                text.setText(MarkdownRenderer.renderToSpanned(note.text));
+                text.setVisibility(View.VISIBLE);
             } else {
                 image.setVisibility(View.GONE);
+                text.setText(note.text);
+                text.setVisibility(note.text.isEmpty() ? View.GONE : View.VISIBLE);
             }
-            text.setText(note.text);
-            text.setVisibility(note.text.isEmpty() ? View.GONE : View.VISIBLE);
             return view;
         }
     }
