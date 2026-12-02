@@ -48,6 +48,7 @@ public final class ClipboardNoteStore {
     private static final String KEY_TITLE = "title";
     private static final String KEY_CREATED_AT = "createdAt";
     private static final String KEY_UPDATED_AT = "updatedAt";
+    private static final String KEY_LAST_PAGE = "lastPage";
 
     /** Note format: plain text (default). */
     public static final String FORMAT_PLAIN = "plain";
@@ -71,9 +72,16 @@ public final class ClipboardNoteStore {
         public final String title;
         public final long createdAt;
         public final long updatedAt;
+        public final int lastPage;
 
         Note(final long id, final String text, final String imageUri,
                 final String format, final String title, final long createdAt, final long updatedAt) {
+            this(id, text, imageUri, format, title, createdAt, updatedAt, 0);
+        }
+
+        Note(final long id, final String text, final String imageUri,
+                final String format, final String title, final long createdAt, final long updatedAt,
+                final int lastPage) {
             this.id = id;
             this.text = text;
             this.imageUri = imageUri;
@@ -81,6 +89,7 @@ public final class ClipboardNoteStore {
             this.title = title;
             this.createdAt = createdAt;
             this.updatedAt = updatedAt;
+            this.lastPage = lastPage;
         }
 
         /** @deprecated Use the full constructor. Kept for backward compatibility during migration. */
@@ -188,7 +197,8 @@ public final class ClipboardNoteStore {
                 final String title = object.optString(KEY_TITLE, null);
                 final long createdAt = object.optLong(KEY_CREATED_AT, id); // fallback to id for old notes
                 final long updatedAt = object.optLong(KEY_UPDATED_AT, createdAt);
-                notes.add(new Note(id, text, imageUri, format, title, createdAt, updatedAt));
+                final int lastPage = object.optInt(KEY_LAST_PAGE, 0);
+                notes.add(new Note(id, text, imageUri, format, title, createdAt, updatedAt, lastPage));
             }
         } catch (final JSONException e) {
             Log.e(TAG, "Failed to read clipboard notes", e);
@@ -311,6 +321,22 @@ public final class ClipboardNoteStore {
         context.startActivity(intent);
     }
 
+    /** Updates the last viewed page of a PDF note without touching updatedAt. */
+    public synchronized void updateLastPage(final long id, final int page) {
+        final List<Note> notes = getNotes();
+        for (int i = 0; i < notes.size(); i++) {
+            final Note note = notes.get(i);
+            if (note.id == id) {
+                if (note.lastPage == page) {
+                    return;
+                }
+                notes.set(i, new Note(note.id, note.text, note.imageUri, note.format,
+                        note.title, note.createdAt, note.updatedAt, page));
+                saveNotes(notes);
+                return;
+            }
+        }
+    }
     private static long nextId(final List<Note> notes) {
         long max = 0;
         for (final Note note : notes) {
@@ -344,6 +370,7 @@ public final class ClipboardNoteStore {
                 }
                 object.put(KEY_CREATED_AT, note.createdAt);
                 object.put(KEY_UPDATED_AT, note.updatedAt);
+                object.put(KEY_LAST_PAGE, note.lastPage);
             } catch (final JSONException e) {
                 Log.e(TAG, "Failed to build clipboard note", e);
                 continue;

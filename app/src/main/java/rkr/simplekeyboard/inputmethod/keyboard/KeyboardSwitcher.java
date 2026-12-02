@@ -81,6 +81,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private volatile String mPdfUri;
     private int mPdfPage;
     private volatile int mPdfPageCount;
+    private long mPdfNoteId = -1;
     private volatile int mPdfGeneration;
     private File mPdfPageFile;
     private final ExecutorService mPdfExecutor = Executors.newSingleThreadExecutor();
@@ -658,7 +659,8 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
     private void showPdfReader(final ClipboardNoteStore.Note note, final View overlay) { android.util.Log.d("PdfDiag", "showPdfReader called, overlay=" + overlay);
         stopPdfReader();
         mPdfUri = note.imageUri;
-        mPdfPage = 0;
+        mPdfNoteId = note.id;
+        mPdfPage = Math.max(0, note.lastPage);
         mPdfPageCount = 0;
         final String prefetchUri = note.imageUri;
         final int prefetchGen = mPdfGeneration;
@@ -667,6 +669,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             mMainHandler.post(() -> {
                 if (prefetchGen != mPdfGeneration) return;
                 mPdfPageCount = count;
+                if (count > 0 && mPdfPage >= count) {
+                    mPdfPage = count - 1;
+                    renderPdfPage(mPdfPage);
+                }
                 updatePdfNav();
             });
         });
@@ -714,7 +720,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             next.setOnClickListener(v -> renderPdfPage(mPdfPage + 1));
         }
         updatePdfNav();
-        renderPdfPage(0);
+        renderPdfPage(mPdfPage);
     }
 
     /** Renders {@code page} off the main thread and shows only the newest request. */
@@ -764,6 +770,9 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 mPdfPageCount = pageCount;
                 mPdfPage = Math.min(Math.max(page, 0), pageCount - 1);
                 updatePdfNav();
+                if (mPdfNoteId != -1) {
+                    ClipboardNoteStore.getInstance(mLatinIME).updateLastPage(mPdfNoteId, mPdfPage);
+                }
                 final WebView webView = mZoomWebView;
                 if (webView == null) {
                     file.delete();
