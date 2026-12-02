@@ -615,7 +615,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
             return mZoomWebView;
         }
         destroyZoomWebView();
-        final WebView webView = new WebView(mLatinIME);
+        final WebView webView = new WebView(mLatinIME.getApplicationContext());
         webView.setBackgroundColor(Color.TRANSPARENT);
         final float density = mLatinIME.getResources().getDisplayMetrics().density;
         final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
