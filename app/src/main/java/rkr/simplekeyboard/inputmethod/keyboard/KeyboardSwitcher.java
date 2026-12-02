@@ -489,6 +489,10 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 .inflate(R.layout.clipboard_note_item_dark, (ViewGroup) mInputView, false);
         final ImageView image = card.findViewById(R.id.clipboard_note_image);
         final TextView textView = card.findViewById(R.id.clipboard_note_text);
+        final TextView titleView = card.findViewById(R.id.clipboard_note_title);
+        if (titleView != null) {
+            titleView.setText(note.getDisplayTitle());
+        }
 
         // Handle image notes (takes precedence for display)
         if (note.isPdf()) {
@@ -500,8 +504,7 @@ public final class KeyboardSwitcher implements KeyboardState.SwitchActions {
                 image.setVisibility(View.GONE);
             }
             if (textView != null) {
-                textView.setText(note.getDisplayTitle());
-                textView.setVisibility(View.VISIBLE);
+                textView.setVisibility(View.GONE);
             }
             card.setOnClickListener(v -> showZoomOverlay(note));
         } else if (note.hasImage()) {

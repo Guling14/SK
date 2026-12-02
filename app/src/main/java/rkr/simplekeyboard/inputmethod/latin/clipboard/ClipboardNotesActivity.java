@@ -457,6 +457,8 @@ public final class ClipboardNotesActivity extends Activity {
             final ClipboardNoteStore.Note note = mNotes.get(position);
             final ImageView image = view.findViewById(R.id.clipboard_note_image);
             final TextView text = view.findViewById(R.id.clipboard_note_text);
+            final TextView title = view.findViewById(R.id.clipboard_note_title);
+            title.setText(note.getDisplayTitle());
 
             if (note.isPdf()) {
                 final Bitmap bitmap =
@@ -464,12 +466,10 @@ public final class ClipboardNotesActivity extends Activity {
                 if (bitmap != null) {
                     image.setImageBitmap(bitmap);
                     image.setVisibility(View.VISIBLE);
-                    text.setVisibility(View.GONE);
                 } else {
                     image.setVisibility(View.GONE);
-                    text.setText(note.getDisplayTitle());
-                    text.setVisibility(View.VISIBLE);
                 }
+                text.setVisibility(View.GONE);
             } else if (note.hasImage()) {
                 final Bitmap bitmap =
                         NoteImageUtils.loadThumbnail(parent.getContext(), note.imageUri, 720);
